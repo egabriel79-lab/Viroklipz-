@@ -1,0 +1,12 @@
+node_modules
+dist
+dev-dist
+data
+uploads
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.git
+admin-panel

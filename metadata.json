@@ -1,0 +1,6 @@
+{
+  "name": "ViroKlipz",
+  "description": "PWA de videos cortos verticales y transmisiones en vivo para creadores.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

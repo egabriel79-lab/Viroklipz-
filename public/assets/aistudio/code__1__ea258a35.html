@@ -1,0 +1,260 @@
+<!DOCTYPE html><html lang="es" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Inicio — ViroKlipz</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-crimson': '#FF2E93',
+        'brand-teal': '#00F0B5',
+        'light-primary': '#AB1C69',
+        'light-on-primary': '#FFEFF2',
+        'light-primary-container': '#FF6DAF',
+        'light-on-primary-container': '#4B002A',
+        'light-secondary': '#00694C',
+        'light-on-secondary': '#C7FFE4',
+        'light-secondary-container': '#4CF8BE',
+        'light-on-secondary-container': '#005A41',
+        'light-tertiary': '#4B4FB7',
+        'light-on-tertiary': '#F4F1FF',
+        'light-tertiary-container': '#A6A9FF',
+        'light-on-tertiary-container': '#1D1E8A',
+        'light-error': '#B41340',
+        'light-on-error': '#FFEFEF',
+        'light-error-container': '#F74B6D',
+        'light-on-error-container': '#510017',
+        'light-background': '#F7F5FF',
+        'light-on-background': '#2B2E3F',
+        'light-surface': '#F7F5FF',
+        'light-surface-dim': '#CFD2F4',
+        'light-surface-bright': '#F7F5FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F0EFFF',
+        'light-surface-container': '#E5E6FF',
+        'light-surface-container-high': '#DEE1FF',
+        'light-surface-container-highest': '#D8DBFB',
+        'light-on-surface': '#2B2E3F',
+        'light-surface-variant': '#D8DBFB',
+        'light-on-surface-variant': '#585A6E',
+        'light-outline': '#73768A',
+        'light-outline-variant': '#AAACC2',
+        'light-inverse-surface': '#0A0D1D',
+        'light-inverse-on-surface': '#999BB1',
+        'light-inverse-primary': '#FB5FA8',
+        'dark-primary': '#FF87B9',
+        'dark-on-primary': '#600037',
+        'dark-primary-container': '#FF6DAF',
+        'dark-on-primary-container': '#4B002A',
+        'dark-secondary': '#4CF8BE',
+        'dark-on-secondary': '#005A41',
+        'dark-secondary-container': '#006C4E',
+        'dark-on-secondary-container': '#E0FFEE',
+        'dark-tertiary': '#999DFF',
+        'dark-on-tertiary': '#110F82',
+        'dark-tertiary-container': '#898EFA',
+        'dark-on-tertiary-container': '#040069',
+        'dark-error': '#FF6E84',
+        'dark-on-error': '#490013',
+        'dark-error-container': '#A70138',
+        'dark-on-error-container': '#FFB2B9',
+        'dark-background': '#0A0D1D',
+        'dark-on-background': '#E2E4FC',
+        'dark-surface': '#0A0D1D',
+        'dark-surface-dim': '#0A0D1D',
+        'dark-surface-bright': '#262A44',
+        'dark-surface-container-lowest': '#070916',
+        'dark-surface-container-low': '#0F1224',
+        'dark-surface-container': '#15182C',
+        'dark-surface-container-high': '#1A1E34',
+        'dark-surface-container-highest': '#20243C',
+        'dark-on-surface': '#E2E4FC',
+        'dark-surface-variant': '#20243C',
+        'dark-on-surface-variant': '#A8AAC0',
+        'dark-outline': '#727489',
+        'dark-outline-variant': '#44475A',
+        'dark-inverse-surface': '#FBF8FF',
+        'dark-inverse-on-surface': '#515467',
+        'dark-inverse-primary': '#B0216D',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"Instrument Sans"', 'sans-serif'],
+        'headline': ['"Instrument Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@600;700&amp;family=Plus+Jakarta+Sans:wght@400;600;700&amp;family=Red+Hat+Mono:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col bg-dark-surface-container-lowest text-dark-on-surface relative" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top Video Stage Tabs: Para ti / En vivo / Siguiendo -->
+    <header class="sticky top-0 z-30 flex items-center justify-center px-page-margin pt-gutter-md pb-gutter-md bg-dark-surface-container-lowest/95 border-b border-dark-outline-variant/30">
+      <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal">
+        <div role="tablist" aria-label="Canales de video" class="inline-flex items-center gap-gutter-lg">
+          <button role="tab" id="tab-para-ti" aria-selected="true" tabindex="0" class="relative pb-gutter-xs font-label text-label-lg text-light-on-primary border-b-2 border-brand-crimson">
+            <span data-design-text-token="label-lg">Para ti</span>
+          </button>
+          <button role="tab" id="tab-en-vivo" aria-selected="false" tabindex="-1" class="relative pb-gutter-xs font-label text-label-lg text-dark-on-surface-variant inline-flex items-center gap-gutter-xs">
+            <span class="w-2 h-2 rounded-full bg-brand-crimson" aria-hidden="true"></span>
+            <span data-design-text-token="label-lg">En vivo</span>
+          </button>
+          <button role="tab" id="tab-siguiendo" aria-selected="false" tabindex="-1" class="relative pb-gutter-xs font-label text-label-lg text-dark-on-surface-variant">
+            <span data-design-text-token="label-lg">Siguiendo</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Empty Video Feed Stage (Zero State) -->
+    <main class="flex-1 relative flex flex-col justify-between min-h-[700px] bg-dark-surface px-gutter-md py-gutter-lg">
+
+      <!-- Centered Empty State -->
+      <section class="flex-1 flex flex-col items-center justify-center text-center gap-gutter-md px-gutter-md">
+        <div class="w-16 h-16 rounded-full bg-dark-surface-container-high border border-dark-outline-variant/60 flex items-center justify-center text-brand-teal">
+          <span class="material-symbols-outlined text-[32px]" aria-hidden="true">video_library</span>
+        </div>
+        <div class="flex flex-col gap-gutter-xs">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-primary">Aún no hay videos</h1>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant max-w-prose text-pretty">
+            El feed está limpio. Publica tu primer clip corto o inicia una transmisión En vivo.
+          </p>
+        </div>
+        <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-3 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">add</span>
+          <span data-design-text-token="label-lg">Crear primer video</span>
+        </button>
+      </section>
+
+      <!-- Bottom Stage Row: Left Action Rail (0 counts) + Empty Caption -->
+      <div class="flex items-end justify-between gap-gutter-md">
+        <aside class="flex flex-col items-center gap-gutter-md shrink-0" aria-label="Acciones del video">
+          <button type="button" data-component-id="avatar-editable" data-component-type="avatar" data-component-variant="editable" aria-label="Seguir creador" class="relative inline-flex items-center justify-center w-12 h-12 rounded-full border-2 border-dark-outline-variant bg-dark-surface-container-high mb-gutter-xs">
+            <span class="material-symbols-outlined text-dark-on-surface-variant" aria-hidden="true">person</span>
+            <span class="absolute -bottom-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">add</span>
+            </span>
+          </button>
+
+          <div class="flex flex-col items-center gap-gutter-xs">
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Me gusta" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-dark-surface-container text-dark-on-surface-variant border border-dark-outline-variant/60">
+              <span class="material-symbols-outlined text-[24px]">favorite</span>
+            </button>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface-variant tabular-nums">0</span>
+          </div>
+
+          <div class="flex flex-col items-center gap-gutter-xs">
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Comentarios" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-dark-surface-container text-dark-on-surface-variant border border-dark-outline-variant/60">
+              <span class="material-symbols-outlined text-[24px]">chat_bubble</span>
+            </button>
+            <span data-design-text-token="mono-md" class="font-mono text-mono-md text-dark-on-surface-variant tabular-nums">0</span>
+          </div>
+
+          <div class="flex flex-col items-center gap-gutter-xs">
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Descargar video" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-dark-surface-container text-dark-on-surface-variant border border-dark-outline-variant/60">
+              <span class="material-symbols-outlined text-[24px]">download</span>
+            </button>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Bajar</span>
+          </div>
+        </aside>
+
+        <section class="flex-1 flex flex-col gap-gutter-xs pb-gutter-xs min-w-0">
+          <span data-design-text-token="title-md" class="font-title text-title-md text-dark-on-surface-variant">@creador</span>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant">
+            Sin descripción disponible todavía.
+          </p>
+        </section>
+      </div>
+
+    </main>
+
+    <!-- Bottom App Navigation Bar -->
+    <nav class="sticky bottom-0 z-30 bg-dark-surface-container-lowest border-t border-dark-outline-variant/40 px-gutter-sm py-gutter-sm" aria-label="Navegación principal">
+      <div class="grid grid-cols-5 items-center">
+        <a href="#inicio" aria-current="page" class="flex flex-col items-center justify-center gap-gutter-xs text-light-on-primary">
+          <span class="material-symbols-outlined text-[24px]" style="font-variation-settings: &#39;FILL&#39; 1;">home</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md">Inicio</span>
+        </a>
+        <a href="#comunidad" class="flex flex-col items-center justify-center gap-gutter-xs text-dark-on-surface-variant">
+          <span class="material-symbols-outlined text-[24px]">groups</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md">Comunidad</span>
+        </a>
+        <div class="flex flex-col items-center justify-center">
+          <button type="button" aria-label="Hacer Live o crear video" class="w-12 h-9 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center border-2 border-brand-teal">
+            <span class="material-symbols-outlined text-[24px]" aria-hidden="true">add</span>
+          </button>
+        </div>
+        <a href="#mensajes" class="flex flex-col items-center justify-center gap-gutter-xs text-dark-on-surface-variant">
+          <span class="material-symbols-outlined text-[24px]">notifications</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md">Mensajes</span>
+        </a>
+        <a href="#perfil" class="flex flex-col items-center justify-center gap-gutter-xs text-dark-on-surface-variant">
+          <span class="material-symbols-outlined text-[24px]">person</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md">Perfil</span>
+        </a>
+      </div>
+    </nav>
+
+  </div>
+
+
+</body></html>

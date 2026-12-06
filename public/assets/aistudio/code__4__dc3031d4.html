@@ -1,0 +1,231 @@
+<!DOCTYPE html><html lang="es" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hacer Live — ViroKlipz</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-crimson': '#FF2E93',
+        'brand-teal': '#00F0B5',
+        'light-primary': '#AB1C69',
+        'light-on-primary': '#FFEFF2',
+        'light-primary-container': '#FF6DAF',
+        'light-on-primary-container': '#4B002A',
+        'light-secondary': '#00694C',
+        'light-on-secondary': '#C7FFE4',
+        'light-secondary-container': '#4CF8BE',
+        'light-on-secondary-container': '#005A41',
+        'light-tertiary': '#4B4FB7',
+        'light-on-tertiary': '#F4F1FF',
+        'light-tertiary-container': '#A6A9FF',
+        'light-on-tertiary-container': '#1D1E8A',
+        'light-error': '#B41340',
+        'light-on-error': '#FFEFEF',
+        'light-error-container': '#F74B6D',
+        'light-on-error-container': '#510017',
+        'light-background': '#F7F5FF',
+        'light-on-background': '#2B2E3F',
+        'light-surface': '#F7F5FF',
+        'light-surface-dim': '#CFD2F4',
+        'light-surface-bright': '#F7F5FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F0EFFF',
+        'light-surface-container': '#E5E6FF',
+        'light-surface-container-high': '#DEE1FF',
+        'light-surface-container-highest': '#D8DBFB',
+        'light-on-surface': '#2B2E3F',
+        'light-surface-variant': '#D8DBFB',
+        'light-on-surface-variant': '#585A6E',
+        'light-outline': '#73768A',
+        'light-outline-variant': '#AAACC2',
+        'light-inverse-surface': '#0A0D1D',
+        'light-inverse-on-surface': '#999BB1',
+        'light-inverse-primary': '#FB5FA8',
+        'dark-primary': '#FF87B9',
+        'dark-on-primary': '#600037',
+        'dark-primary-container': '#FF6DAF',
+        'dark-on-primary-container': '#4B002A',
+        'dark-secondary': '#4CF8BE',
+        'dark-on-secondary': '#005A41',
+        'dark-secondary-container': '#006C4E',
+        'dark-on-secondary-container': '#E0FFEE',
+        'dark-tertiary': '#999DFF',
+        'dark-on-tertiary': '#110F82',
+        'dark-tertiary-container': '#898EFA',
+        'dark-on-tertiary-container': '#040069',
+        'dark-error': '#FF6E84',
+        'dark-on-error': '#490013',
+        'dark-error-container': '#A70138',
+        'dark-on-error-container': '#FFB2B9',
+        'dark-background': '#0A0D1D',
+        'dark-on-background': '#E2E4FC',
+        'dark-surface': '#0A0D1D',
+        'dark-surface-dim': '#0A0D1D',
+        'dark-surface-bright': '#262A44',
+        'dark-surface-container-lowest': '#070916',
+        'dark-surface-container-low': '#0F1224',
+        'dark-surface-container': '#15182C',
+        'dark-surface-container-high': '#1A1E34',
+        'dark-surface-container-highest': '#20243C',
+        'dark-on-surface': '#E2E4FC',
+        'dark-surface-variant': '#20243C',
+        'dark-on-surface-variant': '#A8AAC0',
+        'dark-outline': '#727489',
+        'dark-outline-variant': '#44475A',
+        'dark-inverse-surface': '#FBF8FF',
+        'dark-inverse-on-surface': '#515467',
+        'dark-inverse-primary': '#B0216D',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"Instrument Sans"', 'sans-serif'],
+        'headline': ['"Instrument Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@600;700&amp;family=Plus+Jakarta+Sans:wght@400;600;700&amp;family=Red+Hat+Mono:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col justify-between bg-dark-surface-container-lowest text-dark-on-surface relative overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Camera Preview Background -->
+    <img src="https://lh3.googleusercontent.com/aida/ALJJyrB7LZ53ZK2UFcM5DT3EVBYD7WPTaKiKMjVmsXHfpCIt0dVOzXb3mqcGVZ3pwSuX0xUsMGph22ujgfEWsQryAaP4KW4BXYdFnCy_qCQ2ff6JTZTBOLOP9F2A3pHmuNrtR6BrD8eKjFgW4St8U0BQf5-x8WxUsMABZMs-GaUAjCb2UpavCVcz5GIVEA6jPQuSoNNLO7z8UBskK6mpptrq8jgTaTNYXrUXRvzP8Bc5wXc49u4FBOjidoQDCXrW5bQ" alt="Vista previa de cámara frontal para transmitir en vivo" class="absolute inset-0 w-full h-full object-cover">
+    <div class="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-dark-surface-container-lowest/90 to-transparent pointer-events-none"></div>
+    <div class="absolute inset-x-0 bottom-0 h-80 bg-gradient-to-t from-dark-surface-container-lowest via-dark-surface-container-lowest/90 to-transparent pointer-events-none"></div>
+
+    <!-- Top Contextual Header -->
+    <header class="relative z-20 flex items-center justify-between px-page-margin py-gutter-md">
+      <button type="button" aria-label="Cerrar estudio" class="w-10 h-10 rounded-full bg-dark-surface-container/90 text-light-on-primary border border-dark-outline-variant/60 flex items-center justify-center">
+        <span class="material-symbols-outlined text-[22px]" aria-hidden="true">close</span>
+      </button>
+
+      <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-2 rounded-full bg-dark-surface-container/90 border border-dark-outline-variant/60 text-light-on-primary font-label text-label-md">
+        <span class="material-symbols-outlined text-[18px] text-brand-teal" aria-hidden="true">music_note</span>
+        <span data-design-text-token="label-md">Añadir sonido</span>
+      </button>
+
+      <button type="button" aria-label="Voltear cámara" class="w-10 h-10 rounded-full bg-dark-surface-container/90 text-light-on-primary border border-dark-outline-variant/60 flex items-center justify-center">
+        <span class="material-symbols-outlined text-[22px]" aria-hidden="true">flip_camera_ios</span>
+      </button>
+    </header>
+
+    <!-- Middle Right Camera Tools -->
+    <main class="relative z-20 flex-1 flex flex-col justify-between px-page-margin py-gutter-md">
+      <div class="flex justify-end">
+        <aside class="flex flex-col items-center gap-gutter-md" aria-label="Herramientas de cámara">
+          <button type="button" aria-label="Filtros" class="flex flex-col items-center gap-1 text-light-on-primary">
+            <span class="w-10 h-10 rounded-full bg-dark-surface-container/90 border border-dark-outline-variant/60 flex items-center justify-center">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">auto_fix_high</span>
+            </span>
+            <span data-design-text-token="label-md" class="font-label text-label-md px-2 py-0.5 rounded-full bg-dark-surface-container-lowest/90">Filtros</span>
+          </button>
+          <button type="button" aria-label="Temporizador" class="flex flex-col items-center gap-1 text-light-on-primary">
+            <span class="w-10 h-10 rounded-full bg-dark-surface-container/90 border border-dark-outline-variant/60 flex items-center justify-center">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">timer</span>
+            </span>
+            <span data-design-text-token="label-md" class="font-label text-label-md px-2 py-0.5 rounded-full bg-dark-surface-container-lowest/90">3s</span>
+          </button>
+          <button type="button" aria-label="Flash" class="flex flex-col items-center gap-1 text-light-on-primary">
+            <span class="w-10 h-10 rounded-full bg-dark-surface-container/90 border border-dark-outline-variant/60 flex items-center justify-center">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">flash_off</span>
+            </span>
+            <span data-design-text-token="label-md" class="font-label text-label-md px-2 py-0.5 rounded-full bg-dark-surface-container-lowest/90">Flash</span>
+          </button>
+        </aside>
+      </div>
+
+      <!-- Bottom Live Setup Card & Action -->
+      <section class="flex flex-col gap-gutter-md pb-gutter-sm">
+        <div class="p-gutter-md rounded-xl bg-dark-surface-container-lowest/90 border border-dark-outline-variant/60 flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-brand-teal">Título del directo</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface-variant">Público</span>
+          </div>
+          <input type="text" value="Charlando en vivo con la comunidad" aria-label="Título de la transmisión" class="w-full bg-dark-surface-container text-light-on-primary border border-dark-outline-variant/60 rounded-lg px-gutter-md py-2 font-body text-body-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-teal focus:border-brand-teal">
+        </div>
+
+        <!-- Mode Selector -->
+        <div class="flex items-center justify-center gap-gutter-lg">
+          <button type="button" class="font-label text-label-lg text-dark-on-surface-variant">
+            <span data-design-text-token="label-lg">Clip 15s</span>
+          </button>
+          <button type="button" class="font-label text-label-lg text-dark-on-surface-variant">
+            <span data-design-text-token="label-lg">Clip 60s</span>
+          </button>
+          <button type="button" class="font-label text-label-lg text-light-on-primary border-b-2 border-brand-crimson pb-1">
+            <span data-design-text-token="label-lg">En vivo</span>
+          </button>
+        </div>
+
+        <!-- Primary Go Live CTA -->
+        <!-- COMPONENT: button-with-icon -->
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-light-primary-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-teal active:scale-95">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">sensors</span>
+          <span data-design-text-token="label-lg">Iniciar transmisión En vivo</span>
+        </button>
+      </section>
+    </main>
+
+  </div>
+
+
+</body></html>

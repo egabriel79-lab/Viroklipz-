@@ -1,0 +1,264 @@
+<!DOCTYPE html><html lang="es" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ViroKlipz — Crea videos cortos (Desktop)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'brand-crimson': '#FF2E93',
+        'brand-teal': '#00F0B5',
+        'light-primary': '#AB1C69',
+        'light-on-primary': '#FFEFF2',
+        'light-primary-container': '#FF6DAF',
+        'light-on-primary-container': '#4B002A',
+        'light-secondary': '#00694C',
+        'light-on-secondary': '#C7FFE4',
+        'light-secondary-container': '#4CF8BE',
+        'light-on-secondary-container': '#005A41',
+        'light-tertiary': '#4B4FB7',
+        'light-on-tertiary': '#F4F1FF',
+        'light-tertiary-container': '#A6A9FF',
+        'light-on-tertiary-container': '#1D1E8A',
+        'light-error': '#B41340',
+        'light-on-error': '#FFEFEF',
+        'light-error-container': '#F74B6D',
+        'light-on-error-container': '#510017',
+        'light-background': '#F7F5FF',
+        'light-on-background': '#2B2E3F',
+        'light-surface': '#F7F5FF',
+        'light-surface-dim': '#CFD2F4',
+        'light-surface-bright': '#F7F5FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F0EFFF',
+        'light-surface-container': '#E5E6FF',
+        'light-surface-container-high': '#DEE1FF',
+        'light-surface-container-highest': '#D8DBFB',
+        'light-on-surface': '#2B2E3F',
+        'light-surface-variant': '#D8DBFB',
+        'light-on-surface-variant': '#585A6E',
+        'light-outline': '#73768A',
+        'light-outline-variant': '#AAACC2',
+        'light-inverse-surface': '#0A0D1D',
+        'light-inverse-on-surface': '#999BB1',
+        'light-inverse-primary': '#FB5FA8',
+        'dark-primary': '#FF87B9',
+        'dark-on-primary': '#600037',
+        'dark-primary-container': '#FF6DAF',
+        'dark-on-primary-container': '#4B002A',
+        'dark-secondary': '#4CF8BE',
+        'dark-on-secondary': '#005A41',
+        'dark-secondary-container': '#006C4E',
+        'dark-on-secondary-container': '#E0FFEE',
+        'dark-tertiary': '#999DFF',
+        'dark-on-tertiary': '#110F82',
+        'dark-tertiary-container': '#898EFA',
+        'dark-on-tertiary-container': '#040069',
+        'dark-error': '#FF6E84',
+        'dark-on-error': '#490013',
+        'dark-error-container': '#A70138',
+        'dark-on-error-container': '#FFB2B9',
+        'dark-background': '#0A0D1D',
+        'dark-on-background': '#E2E4FC',
+        'dark-surface': '#0A0D1D',
+        'dark-surface-dim': '#0A0D1D',
+        'dark-surface-bright': '#262A44',
+        'dark-surface-container-lowest': '#070916',
+        'dark-surface-container-low': '#0F1224',
+        'dark-surface-container': '#15182C',
+        'dark-surface-container-high': '#1A1E34',
+        'dark-surface-container-highest': '#20243C',
+        'dark-on-surface': '#E2E4FC',
+        'dark-surface-variant': '#20243C',
+        'dark-on-surface-variant': '#A8AAC0',
+        'dark-outline': '#727489',
+        'dark-outline-variant': '#44475A',
+        'dark-inverse-surface': '#FBF8FF',
+        'dark-inverse-on-surface': '#515467',
+        'dark-inverse-primary': '#B0216D',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"Instrument Sans"', 'sans-serif'],
+        'headline': ['"Instrument Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@600;700&amp;family=Plus+Jakarta+Sans:wght@400;600;700&amp;family=Red+Hat+Mono:wght@600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col justify-between bg-dark-surface text-dark-on-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Desktop Top Navigation -->
+    <header class="sticky top-0 z-30 bg-dark-surface-container-lowest/95 border-b border-dark-outline-variant/40 px-gutter-xl py-gutter-md">
+      <div class="max-w-6xl mx-auto flex items-center justify-between">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-10 h-10 rounded-lg bg-light-primary flex items-center justify-center">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M8 5.5L19 12L8 18.5V5.5Z" fill="#FFFFFF"></path>
+              <path d="M5 7V17" stroke="#00D4B8" stroke-width="2.5" stroke-linecap="round"></path>
+            </svg>
+          </div>
+          <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-primary">ViroKlipz</span>
+          <span class="ml-gutter-sm inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-brand-teal font-label text-label-md">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">install_desktop</span>
+            <span data-design-text-token="label-md">App PWA</span>
+          </span>
+        </div>
+
+        <div class="flex items-center gap-gutter-md">
+          <!-- COMPONENT: button-secondary -->
+          <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-bright">
+            <span data-design-text-token="label-lg">Iniciar sesión</span>
+          </button>
+
+          <!-- COMPONENT: button-primary -->
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container">
+            <span data-design-text-token="label-lg">Crear cuenta</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Hero Grid -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-gutter-xl py-section flex flex-col gap-section justify-center">
+      <div class="grid grid-cols-12 gap-gutter-xl items-center">
+
+        <!-- Left Copy & Auth CTAs -->
+        <section class="col-span-7 flex flex-col gap-gutter-lg">
+          <span class="inline-flex self-start items-center gap-gutter-xs px-gutter-md py-1.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-md">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">bolt</span>
+            <span data-design-text-token="label-md">Videos cortos y transmisiones En vivo</span>
+          </span>
+
+          <h1 data-design-text-token="display-lg" class="font-headline text-display-lg text-light-on-primary text-balance">
+            Crea, transmite y hazte viral desde cualquier dispositivo.
+          </h1>
+
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-dark-on-surface text-pretty max-w-prose">
+            ViroKlipz es la PWA diseñada para creadores: publica clips verticales en segundos, conecta en vivo con tu audiencia y descarga tus videos favoritos sin salir del navegador.
+          </p>
+
+          <div class="flex flex-wrap items-center gap-gutter-md pt-gutter-xs">
+            <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">person_add</span>
+              <span data-design-text-token="label-lg">Crear cuenta</span>
+            </button>
+
+            <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg hover:bg-dark-surface-bright">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">login</span>
+              <span data-design-text-token="label-lg">Iniciar sesión</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- Right Mobile Stage Preview -->
+        <section class="col-span-5 flex justify-center">
+          <div class="relative w-full max-w-[340px] aspect-[9/16] rounded-xl overflow-hidden bg-dark-surface-container-low border border-dark-outline-variant/60 flex flex-col justify-end">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBFyuvRYE_sxvfc6lsTPAhlZhAVp2Tm03w4FIdanLpIPVMMw0f6mpMKLWcy_fINphtNcgQHh2XZ7fWdA1jfZOKcaCtbOKd1H3Nn1cqi6MV2zA0INmpuyNXMNYla2sZqAkbQdbondfjJF7OBrosQXDlKJ27-uNPnkivFKPtvN_9Mlew2ITne6AtLBnEl1cL28raj0CaO5IKavd85bLrkhZddrRqNhHq614xZWj__3SFzQhcuq1Nl2ClBk13ZzAus" alt="Creadora grabando un video corto en ViroKlipz" class="absolute inset-0 w-full h-full object-cover">
+            <div class="absolute inset-0 bg-gradient-to-t from-dark-surface-container-lowest via-dark-surface-container-lowest/70 to-transparent"></div>
+            <div class="relative z-10 p-gutter-lg flex flex-col gap-gutter-xs">
+              <span class="inline-flex self-start items-center gap-1 px-gutter-sm py-0.5 rounded-full bg-dark-surface-container-lowest/90 text-brand-teal font-label text-label-md">
+                <span class="material-symbols-outlined text-[14px]" aria-hidden="true">sensors</span>
+                <span data-design-text-token="label-md">En vivo y clips cortos</span>
+              </span>
+              <span data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-primary">Estudio móvil instantáneo</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface">Instala la PWA y transmite con un toque.</span>
+            </div>
+          </div>
+        </section>
+
+      </div>
+
+      <!-- Bottom 3 Feature Pillars -->
+      <section class="grid grid-cols-3 gap-gutter-lg" aria-label="Ventajas de ViroKlipz">
+        <div class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant/40 flex flex-col gap-gutter-sm">
+          <span class="material-symbols-outlined text-[28px] text-brand-teal" aria-hidden="true">movie_edit</span>
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-primary">Para ti, En vivo y Siguiendo</h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant">Explora clips personalizados, transmisiones en tiempo real y creadores favoritos.</p>
+        </div>
+
+        <div class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant/40 flex flex-col gap-gutter-sm">
+          <span class="material-symbols-outlined text-[28px] text-dark-primary" aria-hidden="true">groups</span>
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-primary">Comunidad +2,000</h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant">Los creadores que superan 2,000 seguidores destacan sus videos en Comunidad.</p>
+        </div>
+
+        <div class="p-gutter-lg rounded-xl bg-dark-surface-container-low border border-dark-outline-variant/40 flex flex-col gap-gutter-sm">
+          <span class="material-symbols-outlined text-[28px] text-brand-teal" aria-hidden="true">download</span>
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-on-primary">Descarga directa</h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-dark-on-surface-variant">Guarda cualquier video corto en tu dispositivo directamente desde el reproductor.</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-dark-outline-variant/40 px-gutter-xl py-gutter-md">
+      <div class="max-w-6xl mx-auto flex items-center justify-between text-dark-on-surface-variant">
+        <span data-design-text-token="label-md" class="font-label text-label-md">ViroKlipz PWA · Videos cortos y En vivo</span>
+        <span data-design-text-token="label-md" class="font-label text-label-md">Privacidad · Términos · Soporte</span>
+      </div>
+    </footer>
+
+  </div>
+
+
+</body></html>

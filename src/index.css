@@ -1,0 +1,214 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-brand-crimson: #FF2E93;
+  --color-brand-teal: #00F0B5;
+  --color-light-primary: #AB1C69;
+  --color-light-on-primary: #FFEFF2;
+  --color-light-primary-container: #FF6DAF;
+  --color-light-on-primary-container: #4B002A;
+  --color-dark-primary: #FF87B9;
+  --color-dark-on-primary: #600037;
+  --color-dark-secondary: #4CF8BE;
+  --color-dark-on-secondary: #005A41;
+  --color-dark-background: #0A0D1D;
+  --color-dark-on-background: #E2E4FC;
+  --color-dark-surface: #0A0D1D;
+  --color-dark-surface-bright: #262A44;
+  --color-dark-surface-container-lowest: #070916;
+  --color-dark-surface-container-low: #0F1224;
+  --color-dark-surface-container: #15182C;
+  --color-dark-surface-container-high: #1A1E34;
+  --color-dark-surface-container-highest: #20243C;
+  --color-dark-on-surface: #E2E4FC;
+  --color-dark-on-surface-variant: #A8AAC0;
+  --color-dark-outline: #727489;
+  --color-dark-outline-variant: #44475A;
+  --color-dark-error: #FF6E84;
+
+  --font-headline: "Instrument Sans", sans-serif;
+  --font-display: "Instrument Sans", sans-serif;
+  --font-title: "Plus Jakarta Sans", sans-serif;
+  --font-body: "Plus Jakarta Sans", sans-serif;
+  --font-label: "Plus Jakarta Sans", sans-serif;
+  --font-mono: "Red Hat Mono", monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #0A0D1D;
+    color: #E2E4FC;
+    font-family: "Plus Jakarta Sans", sans-serif;
+  }
+
+  html.light,
+  html.light body {
+    background-color: #F8FAFC;
+    color: #0F172A;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Light theme surface & typography overrides */
+html.light [class~="bg-[#070916]"] {
+  background-color: #ffffff;
+}
+
+html.light [class~="bg-[#0A0D1D]"] {
+  background-color: #f8fafc;
+}
+
+html.light [class~="bg-[#0F1224]"] {
+  background-color: #f1f5f9;
+}
+
+html.light [class~="bg-[#15182C]"],
+html.light [class~="bg-[#1A1E34]"] {
+  background-color: #e2e8f0;
+}
+
+html.light [class~="bg-[#20243C]"] {
+  background-color: #cbd5e1;
+}
+
+html.light [class~="text-[#FFEFF2]"],
+html.light [class~="text-[#FFEFEF]"],
+html.light [class~="hover:text-[#FFEFF2]"]:hover {
+  color: #0f172a;
+}
+
+html.light [class~="text-[#E2E4FC]"] {
+  color: #1e293b;
+}
+
+html.light [class~="text-[#A8AAC0]"] {
+  color: #475569;
+}
+
+html.light [class~="text-[#00F0B5]"] {
+  color: #047857;
+}
+
+html.light [class*="border-[#44475A]"] {
+  border-color: #cbd5e1;
+}
+
+html.light [class*="divide-[#44475A]"] > :not(:first-child) {
+  border-color: #e2e8f0;
+}
+
+html.light [class~="hover:bg-[#1A1E34]"]:hover,
+html.light [class~="hover:bg-[#15182C]"]:hover,
+html.light [class~="hover:bg-[#262A44]"]:hover {
+  background-color: #cbd5e1;
+}
+
+html.light input,
+html.light textarea,
+html.light select {
+  background-color: #ffffff;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+/* Keep crisp white text on crimson/pink action buttons in light mode */
+html.light [class*="bg-[#AB1C69]"][class~="text-[#FFEFF2]"],
+html.light [class*="bg-[#AB1C69]"] [class~="text-[#FFEFF2]"],
+html.light [class*="bg-[#AB1C69]"][class~="text-[#E2E4FC]"],
+html.light [class*="bg-[#AB1C69]"] [class~="text-[#E2E4FC]"],
+html.light [class*="bg-[#FF2E93]"][class~="text-[#FFEFF2]"],
+html.light [class*="bg-[#FF2E93]"] [class~="text-[#FFEFF2]"],
+html.light [class*="bg-[#A70138]"][class~="text-[#FFEFF2]"],
+html.light [class*="bg-[#A70138]"] [class~="text-[#FFEFF2]"],
+html.light [class*="bg-[#A70138]"][class~="text-[#FFEFEF]"],
+html.light [class*="bg-[#A70138]"] [class~="text-[#FFEFEF]"],
+html.light [class*="bg-[#A70138]"][class~="text-[#E2E4FC]"],
+html.light [class*="bg-[#A70138]"] [class~="text-[#E2E4FC]"] {
+  color: #ffffff;
+}
+
+html.light [class*="hover:bg-[#FF6DAF]"]:hover,
+html.light [class*="hover:bg-[#FF6DAF]"]:hover * {
+  color: #4b002a;
+}
+
+/* Keep dark emerald text on #00F0B5 accent pills */
+html.light [class~="bg-[#00F0B5]"] {
+  background-color: #00f0b5;
+  color: #05291e;
+}
+
+/* Restore dark media surfaces inside .video-stage-dark */
+html.light .video-stage-dark[class~="bg-[#070916]"],
+html.light .video-stage-dark [class~="bg-[#070916]"] {
+  background-color: #070916;
+}
+
+html.light .video-stage-dark[class~="bg-[#0A0D1D]"],
+html.light .video-stage-dark [class~="bg-[#0A0D1D]"] {
+  background-color: #0a0d1d;
+}
+
+html.light .video-stage-dark[class~="bg-[#0F1224]"],
+html.light .video-stage-dark [class~="bg-[#0F1224]"] {
+  background-color: #0f1224;
+}
+
+html.light .video-stage-dark[class~="bg-[#15182C]"],
+html.light .video-stage-dark [class~="bg-[#15182C]"],
+html.light .video-stage-dark[class~="bg-[#1A1E34]"],
+html.light .video-stage-dark [class~="bg-[#1A1E34]"] {
+  background-color: #15182c;
+}
+
+html.light .video-stage-dark[class~="bg-[#20243C]"],
+html.light .video-stage-dark [class~="bg-[#20243C]"] {
+  background-color: #20243c;
+}
+
+html.light .video-stage-dark[class~="text-[#FFEFF2]"],
+html.light .video-stage-dark [class~="text-[#FFEFF2]"],
+html.light .video-stage-dark[class~="hover:text-[#FFEFF2]"]:hover,
+html.light .video-stage-dark [class~="hover:text-[#FFEFF2]"]:hover {
+  color: #ffeff2;
+}
+
+html.light .video-stage-dark[class~="text-[#FFEFEF]"],
+html.light .video-stage-dark [class~="text-[#FFEFEF]"] {
+  color: #ffefef;
+}
+
+html.light .video-stage-dark[class~="text-[#E2E4FC]"],
+html.light .video-stage-dark [class~="text-[#E2E4FC]"] {
+  color: #e2e4fc;
+}
+
+html.light .video-stage-dark[class~="text-[#A8AAC0]"],
+html.light .video-stage-dark [class~="text-[#A8AAC0]"] {
+  color: #a8aac0;
+}
+
+html.light .video-stage-dark[class~="text-[#00F0B5]"],
+html.light .video-stage-dark [class~="text-[#00F0B5]"] {
+  color: #00f0b5;
+}
+
+html.light .video-stage-dark[class*="border-[#44475A]"],
+html.light .video-stage-dark [class*="border-[#44475A]"] {
+  border-color: #44475a;
+}
+
+html.light .video-stage-dark input,
+html.light .video-stage-dark textarea,
+html.light .video-stage-dark select {
+  background-color: #070916;
+  color: #ffeff2;
+  border-color: #44475a;
+}
+
+
