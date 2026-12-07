@@ -208,19 +208,20 @@ export const LiveLeaderboardSheet: React.FC<LiveLeaderboardSheetProps> = ({
 
   const creatorRankText =
     creatorSummary?.rank != null ? `Puesto ${creatorSummary.rank}` : 'Sin puesto';
+  const creatorPointsNeeded = creatorSummary?.pointsToFirstRank ?? creatorSummary?.pointsToNextRank;
   const creatorDiffText =
     creatorSummary?.rank === 1
-      ? '¡Lideras la clasificación diaria!'
-      : `Faltan ${(creatorSummary?.pointsToNextRank ?? 1).toLocaleString('es-ES')} puntos para subir un puesto`;
+      ? '¡Estás en el Núm. 1!'
+      : `Necesitas ${formatCompactPoints(Math.max(1, creatorPointsNeeded ?? 1))} Diamantes para llegar al Núm. 1`;
 
   const viewerDonorRankText =
     donorSummary?.rank != null ? `Puesto ${donorSummary.rank}` : 'Sin puesto';
   const viewerDonorDiffText =
     donorSummary?.rank === 1
-      ? '¡Eres el #1 en Donadores esta semana!'
-      : donorSummary?.pointsToNextRank != null
-      ? `Faltan ${donorSummary.pointsToNextRank.toLocaleString('es-ES')} puntos para subir un puesto`
-      : 'Envía un regalo para entrar al Top 10';
+      ? '¡Estás en el Núm. 1!'
+      : donorSummary?.pointsToFirstRank != null
+      ? `Necesitas ${formatCompactPoints(Math.max(1, donorSummary.pointsToFirstRank))} Diamantes para llegar al Núm. 1`
+      : 'Envía un regalo para llegar al Núm. 1';
 
   return (
     <div
@@ -393,12 +394,12 @@ export const LiveLeaderboardSheet: React.FC<LiveLeaderboardSheetProps> = ({
           )}
         </div>
 
-        {/* Fixed Bottom Bar ("Tu posición") outside scroll */}
+        {/* Fixed Bottom Bar ("Tu Rango") outside scroll */}
         <div className="shrink-0 bg-white border-t border-gray-200 px-4 py-3 pb-5 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]">
           {activeTab === 'creators' ? (
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-full bg-gray-100 overflow-hidden flex items-center justify-center border border-[#FE2C55]/50 shrink-0">
+                <div className="w-10 h-10 rounded-full bg-gray-100 overflow-hidden flex items-center justify-center border-2 border-[#E91E63]/60 shrink-0">
                   {streamCreator.avatarUrl ? (
                     <img
                       src={streamCreator.avatarUrl}
@@ -412,7 +413,7 @@ export const LiveLeaderboardSheet: React.FC<LiveLeaderboardSheetProps> = ({
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-extrabold text-[#161823] truncate">
-                    Este LIVE: {creatorRankText}
+                    Tu Rango: {creatorRankText}
                   </p>
                   <p className="text-[11px] font-medium text-[#6E7387] truncate">
                     {creatorDiffText}
@@ -420,17 +421,19 @@ export const LiveLeaderboardSheet: React.FC<LiveLeaderboardSheetProps> = ({
                 </div>
               </div>
 
-              <div className="text-right shrink-0">
-                <span className="text-xs font-extrabold text-[#FE2C55] tabular-nums">
-                  {formatCompactPoints(creatorSummary?.points ?? 0)}
-                </span>
-                <p className="text-[10px] text-[#8A8F9E]">puntos hoy</p>
-              </div>
+              <button
+                type="button"
+                onClick={onOpenGiftCatalog}
+                className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-r from-[#E91E63] to-[#FF2E93] text-white text-xs font-extrabold shadow-md hover:opacity-95 active:scale-95 transition-all"
+              >
+                <Gift className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Enviar un Regalo</span>
+              </button>
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-full bg-gray-100 overflow-hidden flex items-center justify-center border border-gray-200 shrink-0">
+                <div className="w-10 h-10 rounded-full bg-gray-100 overflow-hidden flex items-center justify-center border-2 border-[#E91E63]/60 shrink-0">
                   {currentUser?.avatarUrl ? (
                     <img
                       src={currentUser.avatarUrl}
@@ -444,7 +447,7 @@ export const LiveLeaderboardSheet: React.FC<LiveLeaderboardSheetProps> = ({
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-extrabold text-[#161823] truncate">
-                    Tú: {viewerDonorRankText}
+                    Tu Rango: {viewerDonorRankText}
                   </p>
                   <p className="text-[11px] font-medium text-[#6E7387] truncate">
                     {viewerDonorDiffText}
@@ -455,10 +458,10 @@ export const LiveLeaderboardSheet: React.FC<LiveLeaderboardSheetProps> = ({
               <button
                 type="button"
                 onClick={onOpenGiftCatalog}
-                className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-gradient-to-r from-[#FE2C55] to-[#FF2E93] text-white text-xs font-extrabold shadow-md hover:opacity-95 active:scale-95 transition-all"
+                className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-r from-[#E91E63] to-[#FF2E93] text-white text-xs font-extrabold shadow-md hover:opacity-95 active:scale-95 transition-all"
               >
                 <Gift className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Enviar un regalo</span>
+                <span>Enviar un Regalo</span>
               </button>
             </div>
           )}

@@ -18,6 +18,11 @@ import {
   X,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import {
+  VIRO_GIFT_CATALOG,
+  type GiftCategoryId,
+  type ViroGiftCatalogItem,
+} from '../lib/giftCatalog';
 import type { CryptoMethodId, LiveGuestRequest, LiveStreamItem, UserPublic } from '../types';
 
 export interface CryptoNetworkOption {
@@ -93,47 +98,24 @@ export interface GiftCatalogItem {
   id: string;
   name: string;
   emoji: string;
+  imageUrl?: string;
   cost: number;
   points?: number;
-  tab: 'regalos' | 'live_fest' | 'interaccion' | 'vip';
+  category: GiftCategoryId;
   badge?: string;
   isChest?: boolean;
-  locked?: boolean;
 }
 
-export const FULL_GIFT_CATALOG: GiftCatalogItem[] = [
-  { id: 'te_adoro', name: 'Te adoro', emoji: '🥰', cost: 1, points: 10, tab: 'regalos' },
-  { id: 'rosa', name: 'Rosa', emoji: '🌹', cost: 1, points: 10, tab: 'regalos' },
-  { id: 'eres_increible', name: 'Eres increíble', emoji: '🐱', cost: 1, points: 10, tab: 'regalos' },
-  { id: 'live_fest_26', name: 'LIVE FEST 26', emoji: '🪩', cost: 1, points: 10, tab: 'live_fest', badge: 'FEST' },
-  { id: 'cafecito', name: 'Cafecito', emoji: '☕', cost: 1, points: 10, tab: 'regalos' },
-  {
-    id: 'cofre_tesoro',
-    name: 'Cofre del tesoro',
-    emoji: '🧰',
-    cost: 0,
-    points: 0,
-    tab: 'interaccion',
-    badge: 'Interacción',
-    isChest: true,
-  },
-  { id: 'vibras_costa', name: 'Vibras de la costa', emoji: '🌴', cost: 5, points: 50, tab: 'regalos' },
-  { id: 'quiereme', name: 'Quiéreme', emoji: '❤️‍🔥', cost: 10, points: 100, tab: 'regalos' },
-  { id: 'white_rose', name: 'White Rose', emoji: '🤍', cost: 15, points: 150, tab: 'regalos' },
-  { id: 'guino_guino', name: 'Guiño guiño', emoji: '💖', cost: 10, points: 100, tab: 'regalos' },
-  {
-    id: 'happy_weekend',
-    name: 'Happy Weekend',
-    emoji: '🛹',
-    cost: 25,
-    points: 250,
-    tab: 'live_fest',
-    badge: 'FEST',
-  },
-  { id: 'cohete_estelar', name: 'Cohete Estelar', emoji: '🚀', cost: 120, points: 1200, tab: 'vip', badge: 'PK +1.2K' },
-  { id: 'corona_vip', name: 'Corona VIP', emoji: '👑', cost: 150, points: 1500, tab: 'vip', badge: 'VIP' },
-  { id: 'galaxia_vk', name: 'Galaxia ViroKlipz', emoji: '🌌', cost: 200, points: 2000, tab: 'vip', badge: 'MEGA' },
-];
+export const FULL_GIFT_CATALOG: GiftCatalogItem[] = VIRO_GIFT_CATALOG.map((g: ViroGiftCatalogItem) => ({
+  id: g.id,
+  name: g.name,
+  emoji: g.emoji,
+  imageUrl: g.imageUrl,
+  cost: g.cost,
+  points: g.points,
+  category: g.category,
+  badge: g.badge,
+}));
 
 export function formatCryptoAmount(usdAmount: number, opt: CryptoNetworkOption): string {
   if (opt.symbol === 'USDT') {
@@ -746,7 +728,7 @@ export const LiveCryptoRechargeSheet: React.FC<LiveCryptoRechargeSheetProps> = (
 };
 
 /* ------------------------------------------------------------------
- * SHEET C: Full Gift Catalog Bottom Sheet (Screenshot 4)
+ * SHEET C: Premium #121212 Gift Catalog Sheet (38 3D Gifts)
  * ------------------------------------------------------------------ */
 interface LiveGiftGridSheetProps {
   stream: LiveStreamItem;
@@ -757,6 +739,7 @@ interface LiveGiftGridSheetProps {
   onSendGift: (gift: {
     name: string;
     emoji: string;
+    imageUrl?: string;
     cost: number;
     points?: number;
     targetCreatorId?: string;
@@ -775,8 +758,9 @@ export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
   onOpenRecharge,
   onChestAction,
 }) => {
-  const [activeTab, setActiveTab] = useState<'regalos' | 'live_fest' | 'interaccion' | 'vip'>(
-    'regalos'
+  const [activeCategory, setActiveCategory] = useState<'all' | GiftCategoryId>('all');
+  const [selectedGiftId, setSelectedGiftId] = useState<string | null>(
+    FULL_GIFT_CATALOG[0]?.id ?? null
   );
   const isBattle = Boolean(stream.battleOpponentId && stream.battleOpponentHandle);
   const [targetCreatorId, setTargetCreatorId] = useState<string>(() => {
@@ -788,30 +772,44 @@ export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
   });
 
   const coinsBalance = currentUser?.coinsBalance ?? 0;
+  const chosenTarget = isBattle ? targetCreatorId : stream.creatorId;
 
   const visibleGifts = useMemo(() => {
-    if (activeTab === 'regalos') return FULL_GIFT_CATALOG;
-    return FULL_GIFT_CATALOG.filter((g) => g.tab === activeTab);
-  }, [activeTab]);
+    if (activeCategory === 'all') return FULL_GIFT_CATALOG;
+    return FULL_GIFT_CATALOG.filter((g) => g.category === activeCategory);
+  }, [activeCategory]);
 
-  const handleGiftTap = (gift: GiftCatalogItem) => {
-    if (gift.isChest) {
-      if (onChestAction) {
-        onChestAction();
-      }
-      onClose();
-      return;
-    }
-    const chosenTarget = isBattle ? targetCreatorId : stream.creatorId;
-    if (currentUser && currentUser.id !== chosenTarget && coinsBalance < gift.cost) {
+  const selectedGift = useMemo(
+    () =>
+      visibleGifts.find((g) => g.id === selectedGiftId) ??
+      visibleGifts[0] ??
+      null,
+    [selectedGiftId, visibleGifts]
+  );
+
+  const selectedInsufficient = Boolean(
+    selectedGift &&
+      currentUser &&
+      currentUser.id !== chosenTarget &&
+      coinsBalance < selectedGift.cost
+  );
+
+  const handleConfirmSend = () => {
+    if (!selectedGift) return;
+    if (selectedInsufficient) {
       onOpenRecharge('pack_welcome');
       return;
     }
-    const giftPoints = gift.points ?? gift.cost * 10;
+    const mult =
+      isBattle && stream.battleState?.status === 'ACTIVE' && stream.battleState.multiplier === 3
+        ? 3
+        : 1;
+    const giftPoints = (selectedGift.points ?? selectedGift.cost * 10) * mult;
     onSendGift({
-      name: gift.name,
-      emoji: gift.emoji,
-      cost: gift.cost,
+      name: selectedGift.name,
+      emoji: selectedGift.emoji,
+      imageUrl: selectedGift.imageUrl,
+      cost: selectedGift.cost,
       points: giftPoints,
       targetCreatorId: chosenTarget,
     });
@@ -819,42 +817,107 @@ export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-end justify-center"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-end justify-center"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-t-3xl bg-[#12131A]/95 backdrop-blur-xl border-t border-white/10 text-white flex flex-col max-h-[82vh] shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Catálogo de Regalos 3D"
+        className="w-full max-w-md rounded-t-3xl bg-[#121212]/95 backdrop-blur-2xl border-t border-white/15 text-white flex flex-col max-h-[85vh] shadow-[0_-12px_40px_rgba(0,0,0,0.65)] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Banner matching Screenshot 4 */}
-        <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Gift className="w-5 h-5 text-white shrink-0" aria-hidden="true" />
-            <p className="text-xs sm:text-sm font-semibold text-white truncate">
-              {isBattle
-                ? 'Envía regalos para sumar puntos en la Batalla PK'
-                : 'Desbloquea Regalos y recompensas de Monedas'}
-            </p>
+        {/* Top Glass Header: Coin Icon + "Tus monedas: [Cantidad]" */}
+        <div className="px-4 pt-2.5 pb-3 border-b border-white/10 bg-white/[0.03] shrink-0">
+          <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-2.5" />
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#FBBF24] to-[#D97706] flex items-center justify-center shadow-[0_0_12px_rgba(251,191,36,0.35)] shrink-0">
+                <Coins className="w-4 h-4 text-[#2B1700]" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-extrabold text-white truncate tabular-nums">
+                  Tus monedas: {coinsBalance.toLocaleString('es-ES')}
+                </p>
+                <p className="text-[10px] text-[#00BCD4] font-semibold truncate">
+                  {isBattle
+                    ? 'Apoya a tu creador en la Batalla PK'
+                    : 'Regalos 3D exclusivos ViroKlipz'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenRecharge('pack_welcome')}
+                className="h-8 px-3 rounded-full bg-white/10 border border-[#00BCD4]/50 text-[11px] font-bold text-[#00BCD4] inline-flex items-center gap-1 hover:bg-[#00BCD4]/15 transition-colors"
+              >
+                <Plus className="w-3 h-3" aria-hidden="true" />
+                <span>Recargar</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar catálogo de regalos"
+                className="w-8 h-8 rounded-full bg-white/10 text-white flex items-center justify-center hover:bg-white/20"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="px-2 py-0.5 rounded-full bg-white/10 text-[11px] font-mono font-bold text-[#FFB84D] tabular-nums">
-              🪙 {coinsBalance.toLocaleString('es-ES')}
-            </span>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar regalos"
-              className="w-7 h-7 rounded-full bg-white/10 text-white flex items-center justify-center"
-            >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+
+          {/* Category Tabs */}
+          <div className="flex items-center gap-1.5 mt-3 overflow-x-auto no-scrollbar pb-0.5">
+            {[
+              { id: 'all', label: `Todos (${FULL_GIFT_CATALOG.length})` },
+              { id: 'basicos', label: 'Básicos' },
+              { id: 'premium', label: 'Premium' },
+              { id: 'exclusivos', label: 'Exclusivos ViroKlipz' },
+              { id: 'legendarios', label: 'Legendarios' },
+            ].map((tab) => {
+              const active = activeCategory === tab.id;
+              const isExclusiveTab = tab.id === 'exclusivos';
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveCategory(tab.id as 'all' | GiftCategoryId)}
+                  className={`min-h-[36px] px-3.5 py-1.5 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 transition-all border ${
+                    active
+                      ? isExclusiveTab
+                        ? 'bg-gradient-to-r from-[#00BCD4] to-[#E91E63] text-white border-white/40 shadow-[0_0_16px_rgba(0,188,212,0.5),0_0_16px_rgba(233,30,99,0.45)]'
+                        : 'bg-[#E91E63] text-white border-[#E91E63] shadow-[0_0_12px_rgba(233,30,99,0.45)]'
+                      : isExclusiveTab
+                      ? 'bg-[#00BCD4]/10 text-[#67E8F9] border-[#00BCD4]/45 hover:border-[#E91E63]/70 hover:text-white'
+                      : 'bg-white/5 text-white/70 border-white/10 hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+
+            {onChestAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChestAction();
+                  onClose();
+                }}
+                className="px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap bg-[#00BCD4]/15 text-[#00BCD4] border border-[#00BCD4]/40 hover:bg-[#00BCD4]/25"
+              >
+                {hasActiveChest ? '🧰 Abrir cofre' : '🧰 Cofre'}
+              </button>
+            )}
           </div>
         </div>
 
         {/* PK Battle Target Creator Switcher */}
         {isBattle && stream.battleOpponentId && (
-          <div className="px-4 py-2.5 border-b border-white/10 bg-white/[0.03] flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-[#A8AAC0] shrink-0">
+          <div className="px-4 py-2 border-b border-white/10 bg-white/[0.02] flex items-center justify-between gap-2 shrink-0">
+            <span className="text-[11px] font-semibold text-white/70 shrink-0">
               Apoyar a:
             </span>
             <div className="flex items-center gap-1.5 flex-1 min-w-0 justify-end">
@@ -863,7 +926,7 @@ export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
                 onClick={() => setTargetCreatorId(stream.creatorId)}
                 className={`px-3 py-1 rounded-full text-[11px] font-extrabold truncate max-w-[46%] border transition-all ${
                   targetCreatorId === stream.creatorId
-                    ? 'bg-[#FF2E93] text-white border-[#FF2E93] shadow-[0_0_12px_rgba(255,46,147,0.5)]'
+                    ? 'bg-[#E91E63] text-white border-[#E91E63] shadow-[0_0_12px_rgba(233,30,99,0.5)]'
                     : 'bg-white/5 text-white/75 border-white/15 hover:bg-white/10'
                 }`}
               >
@@ -874,7 +937,7 @@ export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
                 onClick={() => setTargetCreatorId(stream.battleOpponentId!)}
                 className={`px-3 py-1 rounded-full text-[11px] font-extrabold truncate max-w-[46%] border transition-all ${
                   targetCreatorId === stream.battleOpponentId
-                    ? 'bg-[#00F0B5] text-[#05291E] border-[#00F0B5] shadow-[0_0_12px_rgba(0,240,181,0.5)]'
+                    ? 'bg-[#00BCD4] text-[#041F24] border-[#00BCD4] shadow-[0_0_12px_rgba(0,188,212,0.5)]'
                     : 'bg-white/5 text-white/75 border-white/15 hover:bg-white/10'
                 }`}
               >
@@ -884,88 +947,119 @@ export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
           </div>
         )}
 
-        {/* 4-Column Gift Grid matching Screenshot 4 */}
-        <div className="p-3.5 grid grid-cols-4 gap-2.5 overflow-y-auto">
-          {activeTab === 'regalos' && (
-            <button
-              type="button"
-              onClick={() => onOpenRecharge('pack_welcome')}
-              className="rounded-2xl bg-[#222430] border border-white/10 overflow-hidden flex flex-col justify-between text-center hover:border-[#FE2C55] transition-colors"
-            >
-              <div className="pt-2.5 px-1 flex flex-col items-center gap-1">
-                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#FF5EA8] to-[#FE2C55] flex items-center justify-center text-2xl shadow-md">
-                  🎁
-                </div>
-                <span className="text-[10px] font-semibold text-white/90 leading-tight line-clamp-2">
-                  Paquete de
-                </span>
-              </div>
-              <div className="w-full py-1.5 bg-[#FE2C55] text-white text-[11px] font-extrabold mt-1">
-                Desbloquear
-              </div>
-            </button>
-          )}
+        {/* Scrollable 3D Gift Grid */}
+        <div className="flex-1 overflow-y-auto p-3 grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+          {visibleGifts.map((gift, idx) => {
+            const isSelected = selectedGift?.id === gift.id;
+            const isExclusive = gift.category === 'exclusivos';
+            const exclusiveGlowCyan = idx % 2 === 0;
+            const insufficient = Boolean(
+              currentUser && currentUser.id !== chosenTarget && coinsBalance < gift.cost
+            );
+            const mult =
+              isBattle &&
+              stream.battleState?.status === 'ACTIVE' &&
+              stream.battleState.multiplier === 3
+                ? 3
+                : 1;
+            const pts = (gift.points ?? gift.cost * 10) * mult;
 
-          {visibleGifts.map((gift) => {
-            const pts = gift.points ?? gift.cost * 10;
-            const isMegaGift = pts >= 1000;
             return (
               <button
                 key={gift.id}
                 type="button"
-                onClick={() => handleGiftTap(gift)}
-                className={`relative rounded-2xl p-2 bg-white/[0.03] hover:bg-white/10 border flex flex-col items-center justify-between gap-1 text-center transition-all active:scale-95 ${
-                  isMegaGift
-                    ? 'border-[#FFB84D]/35 hover:border-[#FF2E93]'
-                    : 'border-transparent hover:border-white/15'
+                onClick={() => setSelectedGiftId(gift.id)}
+                className={`relative rounded-2xl p-2 pt-2.5 flex flex-col items-center justify-between gap-1.5 text-center transition-all border ${
+                  isSelected
+                    ? isExclusive
+                      ? 'bg-gradient-to-b from-[#00BCD4]/20 via-[#161822] to-[#E91E63]/20 border-[#00BCD4] shadow-[0_0_22px_rgba(0,188,212,0.55),0_0_18px_rgba(233,30,99,0.45)] scale-[1.02]'
+                      : 'bg-[#E91E63]/15 border-[#E91E63] shadow-[0_0_18px_rgba(233,30,99,0.5)] scale-[1.02]'
+                    : isExclusive
+                    ? 'bg-gradient-to-b from-[#161C28] via-[#121212] to-[#1E1320] border-[#00BCD4]/55 shadow-[0_0_14px_rgba(0,188,212,0.25),0_0_12px_rgba(233,30,99,0.18)] hover:border-[#E91E63]'
+                    : 'bg-[#181920]/90 border-white/10 hover:border-white/25'
                 }`}
               >
-                {gift.badge && gift.badge !== 'Interacción' && (
+                {isExclusive ? (
                   <span
-                    className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[8px] font-bold ${
-                      isMegaGift
-                        ? 'bg-[#FF2E93]/25 text-[#FFD085]'
-                        : 'bg-white/10 text-[#00F0B5]'
+                    className={`absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded-full text-[8px] font-black tracking-wide text-white shadow-md ${
+                      (gift.badge || '').toUpperCase() === 'VIP'
+                        ? 'bg-gradient-to-r from-[#E91E63] to-[#FF4081] shadow-[0_0_10px_rgba(233,30,99,0.65)]'
+                        : 'bg-gradient-to-r from-[#00BCD4] to-[#E91E63] shadow-[0_0_10px_rgba(0,188,212,0.65)]'
                     }`}
                   >
-                    {gift.badge}
+                    {gift.badge || 'Exclusivo'}
                   </span>
+                ) : (
+                  gift.badge && (
+                    <span
+                      className={`absolute top-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded text-[8px] font-black uppercase ${
+                        gift.category === 'legendarios'
+                          ? 'bg-gradient-to-r from-[#E91E63] to-[#FFB84D] text-white'
+                          : 'bg-[#00BCD4]/20 text-[#00BCD4] border border-[#00BCD4]/40'
+                      }`}
+                    >
+                      {gift.badge}
+                    </span>
+                  )
                 )}
 
-                <div className="w-12 h-12 rounded-2xl flex items-center justify-center text-3xl leading-none">
-                  {gift.emoji}
+                {/* Uniform 64x64 Centered 3D Gift Image (with Neon Glow Border for Exclusivos) */}
+                <div
+                  className={
+                    isExclusive
+                      ? `relative p-[2px] rounded-xl shrink-0 ${
+                          exclusiveGlowCyan
+                            ? 'bg-gradient-to-tr from-[#00BCD4] via-[#67E8F9] to-[#E91E63] shadow-[0_0_16px_rgba(0,188,212,0.6)]'
+                            : 'bg-gradient-to-tr from-[#E91E63] via-[#FF5A9D] to-[#00BCD4] shadow-[0_0_16px_rgba(233,30,99,0.6)]'
+                        }`
+                      : 'relative shrink-0'
+                  }
+                >
+                  <div className="relative w-16 h-16 rounded-[10px] bg-[#040407] overflow-hidden flex items-center justify-center">
+                    {gift.imageUrl ? (
+                      <img
+                        src={gift.imageUrl}
+                        alt={gift.name}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        className={`w-16 h-16 object-contain transition-all ${
+                          insufficient ? 'grayscale opacity-45' : ''
+                        }`}
+                      />
+                    ) : (
+                      <span
+                        className={`text-3xl ${insufficient ? 'grayscale opacity-45' : ''}`}
+                      >
+                        {gift.emoji}
+                      </span>
+                    )}
+
+                    {insufficient && (
+                      <span
+                        aria-label="Monedas insuficientes"
+                        className="absolute inset-0 flex items-center justify-center bg-black/35"
+                      >
+                        <span className="w-6 h-6 rounded-full bg-black/75 border border-white/25 flex items-center justify-center">
+                          <Lock className="w-3 h-3 text-white" aria-hidden="true" />
+                        </span>
+                      </span>
+                    )}
+                  </div>
                 </div>
 
+                {/* Name + Coin Price */}
                 <div className="w-full flex flex-col items-center gap-0.5">
-                  <span className="text-[11px] font-medium text-white truncate max-w-full">
-                    {gift.name === 'Cafecito' ? (
-                      <span className="inline-flex items-center gap-0.5">
-                        <Lock className="w-2.5 h-2.5 text-white/60" aria-hidden="true" />
-                        <span>Cafecito</span>
-                      </span>
-                    ) : (
-                      gift.name
-                    )}
+                  <span className="text-[11px] font-semibold text-white leading-tight line-clamp-1">
+                    {gift.name}
                   </span>
-
-                  {gift.isChest ? (
-                    <span className="px-2 py-0.5 rounded bg-white/10 text-[10px] font-semibold text-[#E2E4FC]">
-                      {hasActiveChest ? 'Abrir cofre' : 'Interacción'}
+                  <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-[#00BCD4] tabular-nums">
+                    <Coins className="w-3 h-3 text-[#FBBF24]" aria-hidden="true" />
+                    <span>{gift.cost.toLocaleString('es-ES')}</span>
+                  </span>
+                  {isBattle && (
+                    <span className="text-[9px] font-bold text-[#FF6DAF] tabular-nums">
+                      +{pts.toLocaleString('es-ES')} pts{mult === 3 ? ' (x3)' : ''}
                     </span>
-                  ) : (
-                    <>
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-[#FFD085] tabular-nums">
-                        <span className="w-3.5 h-3.5 rounded-full bg-[#FFB84D] text-[#452300] text-[9px] font-black inline-flex items-center justify-center">
-                          V
-                        </span>
-                        <span>{gift.cost}</span>
-                      </span>
-                      {isBattle && (
-                        <span className="text-[9px] font-bold text-[#00F0B5] tabular-nums">
-                          +{pts.toLocaleString('es-ES')} pts
-                        </span>
-                      )}
-                    </>
                   )}
                 </div>
               </button>
@@ -973,64 +1067,32 @@ export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
           })}
         </div>
 
-        {/* Bottom Tabs & Recargar Button matching Screenshot 4 */}
-        <div className="px-3.5 py-2.5 border-t border-white/10 flex items-center justify-between gap-2 bg-[#0E0F15]">
-          <div className="flex items-center gap-3 overflow-x-auto no-scrollbar">
+        {/* Floating Bottom Send Action Bar */}
+        <div className="shrink-0 px-4 py-3 pb-5 border-t border-white/10 bg-[#121212]/95 backdrop-blur-xl">
+          {selectedGift ? (
             <button
               type="button"
-              onClick={() => setActiveTab('regalos')}
-              className={`text-xs font-bold whitespace-nowrap transition-colors ${
-                activeTab === 'regalos' ? 'text-white' : 'text-[#8C90A6]'
+              onClick={handleConfirmSend}
+              className={`w-full h-12 rounded-full text-sm font-extrabold flex items-center justify-center gap-2 transition-all active:scale-[0.99] shadow-lg ${
+                selectedInsufficient
+                  ? 'bg-white/10 border border-[#00BCD4]/60 text-[#00BCD4] hover:bg-[#00BCD4]/20'
+                  : 'bg-gradient-to-r from-[#E91E63] via-[#FF2E93] to-[#E91E63] text-white shadow-[0_6px_22px_rgba(233,30,99,0.45)] hover:opacity-95'
               }`}
             >
-              Regalos
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('live_fest')}
-              className={`text-xs font-extrabold italic tracking-tight whitespace-nowrap transition-colors ${
-                activeTab === 'live_fest' ? 'text-[#00F0B5]' : 'text-[#8C90A6]'
-              }`}
-            >
-              LIVE FEST
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('interaccion')}
-              className={`text-xs font-bold whitespace-nowrap transition-colors ${
-                activeTab === 'interaccion' ? 'text-white' : 'text-[#8C90A6]'
-              }`}
-            >
-              Interacción
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab((prev) => (prev === 'vip' ? 'regalos' : 'vip'))}
-              aria-label="Regalos VIP"
-              className={`w-9 h-8 rounded-full border flex items-center justify-center transition-colors ${
-                activeTab === 'vip'
-                  ? 'bg-[#FFB84D]/25 border-[#FFB84D] text-[#FFB84D]'
-                  : 'bg-white/5 border-white/15 text-white/80'
-              }`}
-            >
-              <Crown className="w-4 h-4" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenRecharge('pack_welcome')}
-              className="h-8 px-3 rounded-full bg-white/10 border border-[#FFB84D]/60 text-xs font-bold text-white inline-flex items-center gap-1.5 hover:bg-white/15"
-            >
-              <span className="w-4 h-4 rounded-full bg-[#FFB84D] text-[#452300] text-[9px] font-black inline-flex items-center justify-center">
-                V
+              <Gift className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">
+                {selectedInsufficient
+                  ? `Recargar monedas (${selectedGift.cost.toLocaleString('es-ES')} requeridas)`
+                  : `Enviar ${selectedGift.name} (${selectedGift.cost.toLocaleString('es-ES')} ${
+                      selectedGift.cost === 1 ? 'moneda' : 'monedas'
+                    })`}
               </span>
-              <span>Recargar</span>
-              <ChevronRight className="w-3.5 h-3.5 text-[#FFB84D]" aria-hidden="true" />
             </button>
-          </div>
+          ) : (
+            <div className="w-full h-11 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-xs text-white/60">
+              Selecciona un regalo 3D para enviar
+            </div>
+          )}
         </div>
       </div>
     </div>

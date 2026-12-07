@@ -340,6 +340,15 @@ export const api = {
       }
     ),
 
+  setLiveBattleMultiplier: (streamId: string, multiplier: 1 | 3) =>
+    request<{ ok: boolean; battleState: LiveStreamItem['battleState'] }>(
+      `/api/live/${encodeURIComponent(streamId)}/battle/multiplier`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ multiplier }),
+      }
+    ),
+
   getDailyRankings: (creatorId?: string) =>
     request<{
       date: string;

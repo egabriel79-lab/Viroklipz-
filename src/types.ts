@@ -101,6 +101,9 @@ export interface LiveChatMessage {
   handle: string;
   displayName: string;
   authorAvatarUrl?: string | null;
+  authorLevel?: number;
+  isAuthorVip?: boolean;
+  isSystem?: boolean;
   body: string;
   createdAt: string;
 }
@@ -114,6 +117,7 @@ export interface LiveGiftEvent {
   avatarUrl?: string | null;
   giftName: string;
   giftEmoji: string;
+  giftImageUrl?: string | null;
   count: number;
   points?: number;
   targetCreatorId?: string;
@@ -187,6 +191,7 @@ export interface LiveBattleState {
   startTime: string | null;
   endTime: string | null;
   winnerCreatorId?: string | null;
+  multiplier?: number;
   scores: Record<string, { totalPoints: number }>;
 }
 
@@ -242,6 +247,7 @@ export interface LeaderboardRankSummary {
   totalRanked: number;
   pointsToNextRank: number | null;
   nextRankTarget?: number | null;
+  pointsToFirstRank?: number | null;
 }
 
 export interface LiveSessionSummary {

@@ -8,6 +8,7 @@ import {
   Crown,
   Eye,
   Flame,
+  Gem,
   Gift,
   Heart,
   Home,
@@ -382,6 +383,7 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
     targetHandle: string;
     giftName: string;
     giftEmoji: string;
+    giftImageUrl?: string | null;
     points: number;
   } | null>(null);
   const [battleState, setBattleState] = useState<LiveBattleState | null>(
@@ -1199,6 +1201,7 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
             targetHandle,
             giftName: gift.giftName,
             giftEmoji: gift.giftEmoji,
+            giftImageUrl: gift.giftImageUrl ?? null,
             points: gift.points ?? 1000,
           });
           if (highValueGiftTimerRef.current) window.clearTimeout(highValueGiftTimerRef.current);
@@ -1497,6 +1500,7 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
   const handleSendGift = (gift: {
     name: string;
     emoji: string;
+    imageUrl?: string;
     cost?: number;
     points?: number;
     targetCreatorId?: string;
@@ -1510,6 +1514,7 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
       streamId: stream.id,
       giftName: gift.name,
       giftEmoji: gift.emoji,
+      ...(gift.imageUrl ? { giftImageUrl: gift.imageUrl } : {}),
       ...(gift.targetCreatorId ? { targetCreatorId: gift.targetCreatorId } : {}),
     });
     setGiftPickerOpen(false);
@@ -1686,6 +1691,36 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
     }
   };
 
+  const handleToggleBattleMultiplier = async () => {
+    if (battleActionBusy || battleState?.status !== 'ACTIVE') return;
+    const nextMult: 1 | 3 = battleState?.multiplier === 3 ? 1 : 3;
+    setBattleActionBusy(true);
+    try {
+      const res = await api.setLiveBattleMultiplier(stream.id, nextMult);
+      if (res.battleState) {
+        setBattleState(res.battleState);
+        onBattleUpdated?.({ ...stream, battleState: res.battleState });
+      }
+      onNotifyToast?.(
+        nextMult === 3
+          ? '⚡ Multiplicador x3 puntos activado en la Batalla PK.'
+          : 'Multiplicador x3 desactivado.'
+      );
+    } catch {
+      onNotifyToast?.('No se pudo actualizar el multiplicador PK.');
+    } finally {
+      setBattleActionBusy(false);
+    }
+  };
+
+  const getBattleRankTier = (points: number, fallback: 'B3' | 'C1') => {
+    if (points >= 25000) return 'S1';
+    if (points >= 10000) return 'A2';
+    if (points >= 2500) return 'B3';
+    if (points > 0) return 'C1';
+    return fallback;
+  };
+
   const formatBattleTimer = (secs: number) => {
     const safe = Math.max(0, Math.floor(secs));
     const m = Math.floor(safe / 60);
@@ -1702,6 +1737,7 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
     const pctA = total > 0 ? Math.max(8, Math.min(92, Math.round((scoreA / total) * 100))) : 50;
     const pctB = 100 - pctA;
     const status = battleState?.status ?? 'PREPARING';
+    const isX3 = battleState?.multiplier === 3 && status === 'ACTIVE';
     const winnerLabel =
       status === 'ENDED'
         ? scoreA === scoreB
@@ -1714,25 +1750,25 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
     return (
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full rounded-2xl bg-black/65 backdrop-blur-md border border-white/15 p-2 flex flex-col gap-1.5 shadow-xl"
+        className="w-full rounded-2xl bg-[#121212]/75 backdrop-blur-xl border border-white/15 p-2.5 flex flex-col gap-1.5 shadow-[0_10px_30px_rgba(0,0,0,0.55)]"
       >
-        {/* Top Scoreboard Row: Creator A (Magenta) | MM:SS Timer | Creator B (Cyan) */}
+        {/* Top Scoreboard Row: Creator A (Magenta Gradient) | Dark Timer Pill | Creator B (Cyan Gradient) */}
         <div className="flex items-center justify-between gap-2 px-0.5">
-          <div className="flex items-baseline gap-1.5 min-w-0">
-            <span className="text-[11px] font-bold text-white/80 truncate max-w-[82px]">
+          <div className="flex flex-col items-start min-w-0">
+            <span className="text-[10px] font-semibold text-white/75 truncate max-w-[96px]">
               @{stream.creator.handle}
             </span>
-            <span className="text-base sm:text-lg font-black text-[#FF2E93] tabular-nums drop-shadow">
+            <span className="text-lg sm:text-xl font-black leading-none tabular-nums bg-gradient-to-r from-[#E91E63] via-[#FF5A9D] to-[#FF94C2] bg-clip-text text-transparent drop-shadow-[0_2px_10px_rgba(233,30,99,0.45)]">
               {scoreA.toLocaleString('es-ES')}
             </span>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#090C1C] border border-white/20 shrink-0">
-            <Swords className="w-3 h-3 text-[#FFB84D]" aria-hidden="true" />
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#121212]/95 border border-white/20 shadow-inner shrink-0">
+            <Swords className="w-3 h-3 text-[#00BCD4]" aria-hidden="true" />
             <span
               className={`font-mono text-xs font-extrabold tabular-nums ${
                 status === 'ACTIVE' && battleRemainingSec <= 15
-                  ? 'text-[#FF2E93] animate-pulse'
+                  ? 'text-[#E91E63] animate-pulse'
                   : 'text-white'
               }`}
             >
@@ -1740,34 +1776,34 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
             </span>
           </div>
 
-          <div className="flex items-baseline justify-end gap-1.5 min-w-0">
-            <span className="text-base sm:text-lg font-black text-[#00F0B5] tabular-nums drop-shadow">
-              {scoreB.toLocaleString('es-ES')}
-            </span>
-            <span className="text-[11px] font-bold text-white/80 truncate max-w-[82px]">
+          <div className="flex flex-col items-end min-w-0">
+            <span className="text-[10px] font-semibold text-white/75 truncate max-w-[96px]">
               @{stream.battleOpponentHandle}
+            </span>
+            <span className="text-lg sm:text-xl font-black leading-none tabular-nums bg-gradient-to-r from-[#67E8F9] via-[#00BCD4] to-[#00ACC1] bg-clip-text text-transparent drop-shadow-[0_2px_10px_rgba(0,188,212,0.45)]">
+              {scoreB.toLocaleString('es-ES')}
             </span>
           </div>
         </div>
 
         {/* Dual Proportional Progress Bars */}
-        <div className="w-full h-3 rounded-full overflow-hidden bg-black/70 border border-white/10 flex">
+        <div className="w-full h-2.5 rounded-full overflow-hidden bg-white/10 border border-white/10 flex">
           <div
             style={{ width: `${pctA}%` }}
-            className="h-full bg-gradient-to-r from-[#FF2E93] to-[#FF6DAF] transition-all duration-500 flex items-center pl-1.5"
+            className="h-full bg-gradient-to-r from-[#E91E63] to-[#FF4081] transition-all duration-500 flex items-center pl-1.5"
           >
             {total > 0 && (
-              <span className="text-[9px] font-black text-white leading-none tabular-nums">
+              <span className="text-[8px] font-black text-white leading-none tabular-nums">
                 {pctA}%
               </span>
             )}
           </div>
           <div
             style={{ width: `${pctB}%` }}
-            className="h-full bg-gradient-to-r from-[#00D2FF] to-[#00F0B5] transition-all duration-500 flex items-center justify-end pr-1.5"
+            className="h-full bg-gradient-to-r from-[#00BCD4] to-[#26C6DA] transition-all duration-500 flex items-center justify-end pr-1.5"
           >
             {total > 0 && (
-              <span className="text-[9px] font-black text-[#05291E] leading-none tabular-nums">
+              <span className="text-[8px] font-black text-[#032126] leading-none tabular-nums">
                 {pctB}%
               </span>
             )}
@@ -1796,7 +1832,7 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
                       type="button"
                       disabled={battleActionBusy}
                       onClick={() => handleStartBattleRound(180)}
-                      className="px-2 py-0.5 rounded-full bg-[#FF2E93] text-white text-[10px] font-extrabold hover:opacity-90 disabled:opacity-50"
+                      className="px-2.5 py-0.5 rounded-full bg-[#E91E63] text-white text-[10px] font-extrabold hover:opacity-90 disabled:opacity-50"
                     >
                       {status === 'ENDED' ? 'Revancha 3m' : 'Iniciar 3m'}
                     </button>
@@ -1804,20 +1840,34 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
                       type="button"
                       disabled={battleActionBusy}
                       onClick={() => handleStartBattleRound(300)}
-                      className="px-2 py-0.5 rounded-full bg-[#00F0B5] text-[#05291E] text-[10px] font-extrabold hover:opacity-90 disabled:opacity-50"
+                      className="px-2.5 py-0.5 rounded-full bg-[#00BCD4] text-[#032126] text-[10px] font-extrabold hover:opacity-90 disabled:opacity-50"
                     >
                       5m
                     </button>
                   </>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={battleActionBusy}
-                    onClick={handleEndBattleRound}
-                    className="px-2 py-0.5 rounded-full bg-white/15 text-white text-[10px] font-bold hover:bg-[#A70138] disabled:opacity-50"
-                  >
-                    Finalizar PK
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={battleActionBusy}
+                      onClick={handleToggleBattleMultiplier}
+                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border transition-all disabled:opacity-50 ${
+                        isX3
+                          ? 'bg-[#E91E63] text-white border-[#FF80AB] shadow-[0_0_12px_rgba(233,30,99,0.65)]'
+                          : 'bg-white/10 text-white/85 border-white/20 hover:border-[#E91E63]'
+                      }`}
+                    >
+                      {isX3 ? 'x3 Activo' : 'Activar x3'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={battleActionBusy}
+                      onClick={handleEndBattleRound}
+                      className="px-2 py-0.5 rounded-full bg-white/15 text-white text-[10px] font-bold hover:bg-[#A70138] disabled:opacity-50"
+                    >
+                      Finalizar PK
+                    </button>
+                  </>
                 )}
               </div>
             )}
@@ -1827,19 +1877,114 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
     );
   };
 
+  const renderBattleMultiplierBanner = () => {
+    if (!isBattle || battleState?.status !== 'ACTIVE' || battleState?.multiplier !== 3) {
+      return null;
+    }
+    return (
+      <div className="flex justify-center pointer-events-none">
+        <div className="inline-flex items-center gap-1.5 px-4 py-1 rounded-full bg-gradient-to-r from-[#E91E63] via-[#FF2E93] to-[#E91E63] text-white text-xs font-black tracking-wide shadow-[0_0_24px_rgba(233,30,99,0.75)] border border-white/35 animate-pulse">
+          <Flame className="w-3.5 h-3.5 text-[#FFE082]" aria-hidden="true" />
+          <span>x3 puntos</span>
+        </div>
+      </div>
+    );
+  };
+
+  const renderChatMessagesList = (isHostView: boolean) => {
+    if (chatMessages.length === 0 && !isHostView) {
+      return (
+        <div className="w-fit max-w-[85%] px-3 py-1.5 rounded-full bg-[#121212]/60 backdrop-blur-md border border-white/10 text-xs text-white/85">
+          Bienvenido al LIVE de @{stream.creator.handle}. {stream.title}
+        </div>
+      );
+    }
+
+    return chatMessages.map((msg) => {
+      const isHostMsg = msg.userId === stream.creatorId;
+      const isHighLevel = (msg.authorLevel ?? (isHostMsg ? creatorLevel : 1)) >= 10;
+      const isVip = Boolean(msg.isAuthorVip || roomDonors[0]?.userId === msg.userId);
+
+      if (msg.isSystem) {
+        return (
+          <div
+            key={msg.id}
+            className="w-fit max-w-[90%] inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#121212]/65 backdrop-blur-md border border-white/10 text-xs text-white/90"
+          >
+            <span aria-hidden="true">👋</span>
+            <span className="font-medium break-words">{msg.body}</span>
+          </div>
+        );
+      }
+
+      return (
+        <div
+          key={msg.id}
+          className="flex items-start gap-2 text-xs sm:text-[13px] leading-snug"
+        >
+          <div className="w-5 h-5 rounded-full bg-white/10 overflow-hidden flex items-center justify-center shrink-0 mt-0.5 border border-white/15">
+            {msg.authorAvatarUrl ? (
+              <img
+                src={msg.authorAvatarUrl}
+                alt={msg.displayName}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <User className="w-3 h-3 text-white/80" aria-hidden="true" />
+            )}
+          </div>
+          <div className="min-w-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+            <span className="inline-flex items-center gap-1 align-middle mr-1.5">
+              {isVip && (
+                <Crown
+                  className="w-3.5 h-3.5 text-[#E91E63] shrink-0"
+                  aria-label="Usuario VIP"
+                />
+              )}
+              {isHighLevel && (
+                <Gem
+                  className="w-3.5 h-3.5 text-[#00BCD4] shrink-0"
+                  aria-label="Nivel alto"
+                />
+              )}
+              <span className="font-bold text-white/95">
+                {msg.displayName || `@${msg.handle}`}
+              </span>
+              {isHostMsg && (
+                <span className="px-1.5 py-0.2 rounded bg-white/15 text-[10px] font-semibold text-white/90">
+                  Anfitrión
+                </span>
+              )}
+            </span>
+            <span className="text-white/90 font-normal break-words">{msg.body}</span>
+          </div>
+        </div>
+      );
+    });
+  };
+
   const renderHighValueGiftOverlay = () =>
     highValueGift && (
       <div className="fixed inset-x-0 top-1/3 z-50 flex justify-center px-4 pointer-events-none">
-        <div className="max-w-sm w-full rounded-3xl bg-gradient-to-r from-[#FF2E93]/95 via-[#171B36]/95 to-[#00F0B5]/90 backdrop-blur-xl border-2 border-[#FFD085] p-3.5 shadow-[0_0_40px_rgba(255,46,147,0.65)] flex items-center gap-3 animate-bounce">
-          <div className="w-14 h-14 rounded-2xl bg-black/45 border border-[#FFD085]/60 flex items-center justify-center text-4xl shrink-0">
-            {highValueGift.giftEmoji}
+        <div className="max-w-sm w-full rounded-3xl bg-gradient-to-r from-[#E91E63]/95 via-[#121212]/95 to-[#00BCD4]/90 backdrop-blur-xl border-2 border-[#FFD085] p-3.5 shadow-[0_0_40px_rgba(233,30,99,0.65)] flex items-center gap-3 animate-bounce">
+          <div className="w-14 h-14 rounded-2xl bg-black/55 border border-[#FFD085]/60 flex items-center justify-center text-4xl shrink-0 overflow-hidden">
+            {highValueGift.giftImageUrl ? (
+              <img
+                src={highValueGift.giftImageUrl}
+                alt={highValueGift.giftName}
+                className="w-12 h-12 object-contain"
+              />
+            ) : (
+              highValueGift.giftEmoji
+            )}
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
               <span className="px-2 py-0.5 rounded-full bg-[#FFD085] text-[#452300] text-[10px] font-black uppercase">
                 MEGA REGALO
               </span>
-              <span className="text-[11px] font-black text-[#00F0B5] tabular-nums">
+              <span className="text-[11px] font-black text-[#00BCD4] tabular-nums">
                 +{highValueGift.points.toLocaleString('es-ES')} PTS PK
               </span>
             </div>
@@ -2454,30 +2599,54 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
       <div className="video-stage-dark fixed inset-0 z-40 w-full h-dvh overflow-hidden bg-[#070916] flex flex-col justify-between px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.85rem,env(safe-area-inset-bottom))] sm:px-5">
         {/* Live Video Layer (Single OR Battle Split-Screen) */}
         {isBattle ? (
-          <div className="absolute inset-0 grid grid-cols-2 bg-[#070916]">
-            <div className="relative h-full w-full overflow-hidden border-r-2 border-[#FF2E93]/60">
+          <div className="absolute inset-0 grid grid-cols-2 bg-[#121212]">
+            <div className="relative h-full w-full overflow-hidden border-r border-[#E91E63]/65">
               {renderVideoElement('absolute inset-0')}
-              <span className="absolute bottom-40 left-2.5 z-10 px-2.5 py-0.5 rounded-full bg-[#FF2E93]/85 text-[11px] font-bold text-white shadow">
-                @{stream.creator.handle}
-              </span>
+              <div className="absolute bottom-44 left-2.5 z-10 flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#121212]/80 backdrop-blur-md border border-[#E91E63]/60 text-[10px] font-extrabold text-white shadow">
+                  <Gem className="w-3 h-3 text-[#E91E63]" aria-hidden="true" />
+                  <span>
+                    {getBattleRankTier(
+                      battleState?.scores?.[stream.creatorId]?.totalPoints ?? 0,
+                      'B3'
+                    )}
+                  </span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-[#121212]/70 backdrop-blur-md border border-white/10 text-[10px] font-semibold text-white/90 truncate max-w-[100px]">
+                  @{stream.creator.handle}
+                </span>
+              </div>
             </div>
-            <div className="relative h-full w-full bg-gradient-to-br from-[#1A1E34] via-[#12152A] to-[#090C1C] flex flex-col items-center justify-center gap-2 px-3 text-center border-l border-[#00F0B5]/50">
-              <div className="w-16 h-16 rounded-full bg-[#15182C] border-2 border-[#00F0B5] flex items-center justify-center text-[#00F0B5] shadow-[0_0_24px_rgba(0,240,181,0.35)]">
+            <div className="relative h-full w-full bg-gradient-to-br from-[#181B26] via-[#121212] to-[#0B1418] flex flex-col items-center justify-center gap-2 px-3 text-center border-l border-[#00BCD4]/60">
+              <div className="w-16 h-16 rounded-full bg-[#121212] border-2 border-[#00BCD4] flex items-center justify-center text-[#00BCD4] shadow-[0_0_24px_rgba(0,188,212,0.4)]">
                 <Swords className="w-7 h-7" aria-hidden="true" />
               </div>
               <span className="text-xs sm:text-sm font-bold text-white truncate max-w-full">
                 @{stream.battleOpponentHandle}
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#00F0B5]/20 border border-[#00F0B5]/60 text-[10px] font-semibold text-[#FFEFF2]">
+              <span className="px-2.5 py-0.5 rounded-full bg-[#00BCD4]/15 border border-[#00BCD4]/50 text-[10px] font-semibold text-[#67E8F9]">
                 En Batalla PK
               </span>
+              <div className="absolute bottom-44 right-2.5 z-10 flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#121212]/80 backdrop-blur-md border border-[#00BCD4]/60 text-[10px] font-extrabold text-white shadow">
+                  <Gem className="w-3 h-3 text-[#00BCD4]" aria-hidden="true" />
+                  <span>
+                    {getBattleRankTier(
+                      (stream.battleOpponentId
+                        ? battleState?.scores?.[stream.battleOpponentId]?.totalPoints
+                        : 0) ?? 0,
+                      'C1'
+                    )}
+                  </span>
+                </span>
+              </div>
             </div>
-            <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-gradient-to-br from-[#FF2E93] via-[#15182C] to-[#00F0B5] border-2 border-white/85 shadow-[0_0_24px_rgba(255,46,147,0.7)] flex items-center justify-center font-black italic text-sm text-white">
+            <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-[#121212]/90 border-2 border-white/85 shadow-[0_0_24px_rgba(233,30,99,0.75),0_0_24px_rgba(0,188,212,0.55)] flex items-center justify-center font-black italic text-sm text-white tracking-wider">
               VS
             </div>
           </div>
         ) : (
-          <div className="absolute inset-0 bg-[#070916]">
+          <div className="absolute inset-0 bg-[#121212]">
             {renderVideoElement('absolute inset-0')}
           </div>
         )}
@@ -2752,9 +2921,11 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
 
         {/* LOWER HOST CHAT + CO-BROADCAST BANNER + 6-ICON TOOLBAR */}
         <div className="relative z-20 flex flex-col gap-2.5 mt-auto">
+          {renderBattleMultiplierBanner()}
+
           {activeGift && (
-            <div className="w-fit max-w-[92%] flex items-center gap-2 px-2 py-1.5 pr-3 rounded-full bg-gradient-to-r from-[#00B4D8]/90 via-[#0F1224]/90 to-[#FF2E93]/85 backdrop-blur-md border border-[#00F0B5]/60 shadow-lg">
-              <div className="w-8 h-8 rounded-full bg-[#1A1E34] overflow-hidden flex items-center justify-center shrink-0 border border-[#00F0B5]">
+            <div className="w-fit max-w-[92%] flex items-center gap-2 px-2.5 py-1.5 pr-3 rounded-full bg-[#121212]/80 backdrop-blur-xl border border-[#E91E63]/55 shadow-[0_8px_24px_rgba(0,0,0,0.5)]">
+              <div className="w-8 h-8 rounded-full bg-[#181920] overflow-hidden flex items-center justify-center shrink-0 border border-[#00BCD4]">
                 {activeGift.avatarUrl ? (
                   <img
                     src={activeGift.avatarUrl}
@@ -2772,74 +2943,46 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
                     {activeGift.displayName || `@${activeGift.handle}`}
                   </span>
                   {vipDonorAlertEnabled && (
-                    <span className="px-1.5 py-0.5 rounded bg-[#00F0B5] text-[#05291E] text-[9px] font-extrabold uppercase shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-[#E91E63] text-white text-[9px] font-extrabold uppercase shrink-0">
                       VIP LIVE
                     </span>
                   )}
                 </p>
-                <p className="text-[11px] text-white/90 truncate">envió {activeGift.giftName}</p>
+                <p className="text-[11px] text-white/85 truncate">envió {activeGift.giftName}</p>
               </div>
-              <span className="text-xl leading-none ml-1">{activeGift.giftEmoji}</span>
-              <span className="font-mono text-xs font-extrabold text-white ml-0.5">
+              {activeGift.giftImageUrl ? (
+                <img
+                  src={activeGift.giftImageUrl}
+                  alt={activeGift.giftName}
+                  className="w-9 h-9 object-contain ml-1 shrink-0"
+                />
+              ) : (
+                <span className="text-xl leading-none ml-1">{activeGift.giftEmoji}</span>
+              )}
+              <span className="font-mono text-xs font-extrabold text-[#00BCD4] ml-0.5">
                 ×{activeGift.count}
               </span>
             </div>
           )}
 
-          {/* System Quality Tips + Chat Messages with "Anfitrión" badge */}
+          {/* Clean ViroKlipz Live Chat Messages */}
           <div
             ref={chatScrollRef}
             className="max-h-[185px] sm:max-h-[220px] overflow-y-auto flex flex-col gap-2 pr-4"
           >
-            <div className="flex items-start gap-2 text-xs leading-snug text-white/90">
-              <span className="w-5 h-5 rounded-full bg-black/60 border border-white/15 flex items-center justify-center text-[10px] font-black text-[#00F0B5] shrink-0 mt-0.5">
-                V
-              </span>
-              <p className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                Bienvenido a LIVE. Disfruta de una experiencia segura cumpliendo las normas de la comunidad.
-              </p>
-            </div>
-            <div className="flex items-start gap-2 text-xs leading-snug text-white/90">
-              <span className="w-5 h-5 rounded-full bg-black/60 border border-white/15 flex items-center justify-center text-[10px] font-black text-[#00F0B5] shrink-0 mt-0.5">
-                V
-              </span>
-              <p className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                Las transmisiones LIVE de alta calidad como las tuyas atraen espectadores. ¡Sigue así hoy!
-              </p>
+            <div className="w-fit max-w-[92%] inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#121212]/65 backdrop-blur-md border border-white/10 text-[11px] text-white/90">
+              <span aria-hidden="true">👋</span>
+              <span>Bienvenido a LIVE · Respeta las normas de ViroKlipz</span>
             </div>
 
-            {chatMessages.map((msg) => {
-              const isHostMsg = msg.userId === stream.creatorId;
-              return (
-                <div key={msg.id} className="flex items-start gap-2 text-xs sm:text-[13px] leading-snug">
-                  <div className="w-6 h-6 rounded-full bg-white/15 overflow-hidden flex items-center justify-center shrink-0 mt-0.5">
-                    {msg.authorAvatarUrl ? (
-                      <img
-                        src={msg.authorAvatarUrl}
-                        alt={msg.displayName}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <User className="w-3 h-3 text-white/80" aria-hidden="true" />
-                    )}
-                  </div>
-                  <div className="min-w-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-semibold text-white/80">
-                        {msg.displayName || `@${msg.handle}`}
-                      </span>
-                      {isHostMsg && (
-                        <span className="px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-semibold text-white">
-                          Anfitrión
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-white font-medium break-words">{msg.body}</p>
-                  </div>
-                </div>
-              );
-            })}
+            {renderChatMessagesList(true)}
+
+            {memberJoinNotice && (
+              <div className="w-fit max-w-[90%] inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#121212]/65 backdrop-blur-md border border-white/10 text-xs text-white/95">
+                <span aria-hidden="true">👋</span>
+                <span className="font-medium">{memberJoinNotice}</span>
+              </div>
+            )}
           </div>
 
           {/* Expandable Host Chat Composer */}
@@ -3814,33 +3957,57 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
    * SCREEN 2B: VIEWER / FOLLOWER LIVE ROOM (Screenshot 1)
    * ------------------------------------------------------------------ */
   return (
-    <div className="video-stage-dark relative w-full flex-1 h-full min-h-0 overflow-hidden bg-[#070916] flex flex-col justify-between px-3 pt-3 pb-3 sm:px-5 sm:pt-4 sm:pb-4">
+    <div className="video-stage-dark relative w-full flex-1 h-full min-h-0 overflow-hidden bg-[#121212] flex flex-col justify-between px-3 pt-3 pb-3 sm:px-5 sm:pt-4 sm:pb-4">
       {/* Live Video Layer (Single OR Battle Split-Screen) */}
       {isBattle ? (
-        <div className="absolute inset-0 grid grid-cols-2 bg-[#070916]">
-          <div className="relative h-full w-full overflow-hidden border-r-2 border-[#FF2E93]/60">
+        <div className="absolute inset-0 grid grid-cols-2 bg-[#121212]">
+          <div className="relative h-full w-full overflow-hidden border-r border-[#E91E63]/65">
             {renderVideoElement('absolute inset-0')}
-            <span className="absolute bottom-32 left-2.5 z-10 px-2.5 py-0.5 rounded-full bg-[#FF2E93]/85 text-[11px] font-bold text-white shadow">
-              @{stream.creator.handle}
-            </span>
+            <div className="absolute bottom-36 left-2.5 z-10 flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#121212]/80 backdrop-blur-md border border-[#E91E63]/60 text-[10px] font-extrabold text-white shadow">
+                <Gem className="w-3 h-3 text-[#E91E63]" aria-hidden="true" />
+                <span>
+                  {getBattleRankTier(
+                    battleState?.scores?.[stream.creatorId]?.totalPoints ?? 0,
+                    'B3'
+                  )}
+                </span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[#121212]/70 backdrop-blur-md border border-white/10 text-[10px] font-semibold text-white/90 truncate max-w-[96px]">
+                @{stream.creator.handle}
+              </span>
+            </div>
           </div>
-          <div className="relative h-full w-full bg-gradient-to-br from-[#1A1E34] via-[#12152A] to-[#090C1C] flex flex-col items-center justify-center gap-2 px-3 text-center border-l border-[#00F0B5]/50">
-            <div className="w-16 h-16 rounded-full bg-[#15182C] border-2 border-[#00F0B5] flex items-center justify-center text-[#00F0B5] shadow-[0_0_24px_rgba(0,240,181,0.35)]">
+          <div className="relative h-full w-full bg-gradient-to-br from-[#181B26] via-[#121212] to-[#0B1418] flex flex-col items-center justify-center gap-2 px-3 text-center border-l border-[#00BCD4]/60">
+            <div className="w-16 h-16 rounded-full bg-[#121212] border-2 border-[#00BCD4] flex items-center justify-center text-[#00BCD4] shadow-[0_0_24px_rgba(0,188,212,0.4)]">
               <Swords className="w-7 h-7" aria-hidden="true" />
             </div>
             <span className="text-xs sm:text-sm font-bold text-white truncate max-w-full">
               @{stream.battleOpponentHandle}
             </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#00F0B5]/20 border border-[#00F0B5]/60 text-[10px] font-semibold text-[#FFEFF2]">
+            <span className="px-2.5 py-0.5 rounded-full bg-[#00BCD4]/15 border border-[#00BCD4]/50 text-[10px] font-semibold text-[#67E8F9]">
               En Batalla PK
             </span>
+            <div className="absolute bottom-36 right-2.5 z-10 flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#121212]/80 backdrop-blur-md border border-[#00BCD4]/60 text-[10px] font-extrabold text-white shadow">
+                <Gem className="w-3 h-3 text-[#00BCD4]" aria-hidden="true" />
+                <span>
+                  {getBattleRankTier(
+                    (stream.battleOpponentId
+                      ? battleState?.scores?.[stream.battleOpponentId]?.totalPoints
+                      : 0) ?? 0,
+                    'C1'
+                  )}
+                </span>
+              </span>
+            </div>
           </div>
-          <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-gradient-to-br from-[#FF2E93] via-[#15182C] to-[#00F0B5] border-2 border-white/85 shadow-[0_0_24px_rgba(255,46,147,0.7)] flex items-center justify-center font-black italic text-sm text-white">
+          <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-12 h-12 rounded-full bg-[#121212]/90 border-2 border-white/85 shadow-[0_0_24px_rgba(233,30,99,0.75),0_0_24px_rgba(0,188,212,0.55)] flex items-center justify-center font-black italic text-sm text-white tracking-wider">
             VS
           </div>
         </div>
       ) : (
-        <div className="absolute inset-0 bg-[#070916]">{renderVideoElement('absolute inset-0')}</div>
+        <div className="absolute inset-0 bg-[#121212]">{renderVideoElement('absolute inset-0')}</div>
       )}
 
       {/* Active Studio Backdrop Glow (Viewer) */}
@@ -4129,9 +4296,11 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
           </div>
         )}
 
+        {renderBattleMultiplierBanner()}
+
         {activeGift && (
-          <div className="w-fit max-w-[95%] flex items-center gap-2 px-2 py-1.5 pr-3 rounded-full bg-gradient-to-r from-[#5B4FE9]/90 via-[#6F3BE8]/85 to-[#A041E6]/85 backdrop-blur-md border border-white/25 shadow-xl">
-            <div className="w-8 h-8 rounded-full bg-[#1A1E34] overflow-hidden flex items-center justify-center shrink-0 border border-white/40">
+          <div className="w-fit max-w-[95%] flex items-center gap-2 px-2.5 py-1.5 pr-3 rounded-full bg-[#121212]/80 backdrop-blur-xl border border-[#E91E63]/55 shadow-xl">
+            <div className="w-8 h-8 rounded-full bg-[#181920] overflow-hidden flex items-center justify-center shrink-0 border border-[#00BCD4]">
               {activeGift.avatarUrl ? (
                 <img
                   src={activeGift.avatarUrl}
@@ -4147,14 +4316,22 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
               <p className="text-xs font-extrabold text-white truncate">
                 {activeGift.displayName || `@${activeGift.handle}`}
               </p>
-              <p className="text-[11px] text-white/90 truncate">envió {activeGift.giftName}</p>
+              <p className="text-[11px] text-white/85 truncate">envió {activeGift.giftName}</p>
             </div>
-            <span className="text-xl leading-none ml-1">{activeGift.giftEmoji}</span>
+            {activeGift.giftImageUrl ? (
+              <img
+                src={activeGift.giftImageUrl}
+                alt={activeGift.giftName}
+                className="w-9 h-9 object-contain ml-1 shrink-0"
+              />
+            ) : (
+              <span className="text-xl leading-none ml-1">{activeGift.giftEmoji}</span>
+            )}
             <div className="flex flex-col items-end leading-none ml-1 shrink-0">
-              <span className="px-1.5 py-0.5 rounded bg-[#4A55FF] text-white text-[9px] font-extrabold tracking-tight shadow-sm">
-                Donador principal
+              <span className="px-1.5 py-0.5 rounded bg-[#E91E63] text-white text-[9px] font-extrabold tracking-tight shadow-sm">
+                Donador VIP
               </span>
-              <span className="font-mono text-sm italic font-black text-white mt-0.5 drop-shadow">
+              <span className="font-mono text-sm italic font-black text-[#00BCD4] mt-0.5 drop-shadow">
                 ×{activeGift.count}
               </span>
             </div>
@@ -4165,41 +4342,12 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
           ref={chatScrollRef}
           className="max-h-[168px] sm:max-h-[210px] overflow-y-auto flex flex-col gap-1.5 pr-12"
         >
-          {chatMessages.length === 0 ? (
-            <div className="w-fit max-w-[85%] px-3 py-1.5 rounded-xl bg-black/35 text-xs text-white/85">
-              Bienvenido al LIVE de @{stream.creator.handle}. {stream.title}
-            </div>
-          ) : (
-            chatMessages.map((msg) => (
-              <div key={msg.id} className="flex items-start gap-2 text-xs sm:text-[13px] leading-snug">
-                <div className="w-5 h-5 rounded-full bg-white/15 overflow-hidden flex items-center justify-center shrink-0 mt-0.5">
-                  {msg.authorAvatarUrl ? (
-                    <img
-                      src={msg.authorAvatarUrl}
-                      alt={msg.displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <User className="w-3 h-3 text-white/80" aria-hidden="true" />
-                  )}
-                </div>
-                <div className="min-w-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                  <span className="font-semibold text-[#FFD6E7] mr-1.5">@{msg.handle}</span>
-                  <span className="text-white break-words">{msg.body}</span>
-                </div>
-              </div>
-            ))
-          )}
+          {renderChatMessagesList(false)}
 
           {memberJoinNotice && (
-            <div className="flex items-center gap-2 text-xs leading-snug text-white/95">
-              <span className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center text-[11px] shrink-0">
-                👋
-              </span>
-              <span className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] font-medium">
-                {memberJoinNotice}
-              </span>
+            <div className="w-fit max-w-[90%] inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#121212]/65 backdrop-blur-md border border-white/10 text-xs text-white/95">
+              <span aria-hidden="true">👋</span>
+              <span className="font-medium">{memberJoinNotice}</span>
             </div>
           )}
         </div>

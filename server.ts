@@ -43,6 +43,7 @@ import type {
   WithdrawalRequestItem,
 } from './src/types.ts';
 import { getChatId } from './src/lib/chatId.ts';
+import { findCatalogGift } from './src/lib/giftCatalog.ts';
 import { getGiftXpValue, getLiveLevelFromXp, getMinXpForLiveLevel } from './src/lib/liveLevels.ts';
 import {
   createRateLimiter,
@@ -294,21 +295,28 @@ const COIN_PACKAGES: Record<
 };
 
 function getGiftEconomics(giftName: string, giftEmoji: string): { coins: number; usd: number } {
+  const catalogMatch = findCatalogGift(giftName);
+  if (catalogMatch) {
+    return {
+      coins: catalogMatch.cost,
+      usd: roundUsd(catalogMatch.cost * 0.01),
+    };
+  }
   const lower = giftName.toLowerCase().trim();
   if (lower.includes('galaxia') || giftEmoji === '🌌') {
-    return { coins: 200, usd: 2.0 };
+    return { coins: 1000, usd: 10.0 };
   }
   if (lower.includes('corona') || giftEmoji === '👑') {
     return { coins: 150, usd: 1.5 };
   }
   if (lower.includes('cohete') || giftEmoji === '🚀') {
-    return { coins: 120, usd: 1.2 };
+    return { coins: 18000, usd: 180.0 };
   }
   if (lower.includes('happy weekend') || lower.includes('fin de semana')) {
     return { coins: 25, usd: 0.25 };
   }
   if (lower.includes('white rose') || lower.includes('rosa blanca') || giftEmoji === '🤍') {
-    return { coins: 15, usd: 0.15 };
+    return { coins: 1, usd: 0.01 };
   }
   if (lower.includes('guiño') || lower.includes('quiéreme') || lower.includes('quiereme')) {
     return { coins: 10, usd: 0.1 };
@@ -327,7 +335,7 @@ function getGiftEconomics(giftName: string, giftEmoji: string): { coins: number;
     return { coins: 1, usd: 0.01 };
   }
   if (giftEmoji === '🌹') {
-    return { coins: 50, usd: 0.5 };
+    return { coins: 1, usd: 0.01 };
   }
   return { coins: 10, usd: 0.1 };
 }
@@ -347,6 +355,7 @@ function createBattleState(
     startTime: status === 'ACTIVE' ? new Date(nowMs).toISOString() : null,
     endTime: status === 'ACTIVE' ? new Date(nowMs + safeDuration * 1000).toISOString() : null,
     winnerCreatorId: null,
+    multiplier: 1,
     scores: {
       [hostId]: { totalPoints: 0 },
       [opponentId]: { totalPoints: 0 },
@@ -822,6 +831,7 @@ function buildLeaderboardRankSummary(
   list: DailyRankingEntry[],
   uid: string
 ): LeaderboardRankSummary {
+  const firstEntry = list[0];
   if (!uid) {
     const lastEntry = list[list.length - 1];
     return {
@@ -830,6 +840,7 @@ function buildLeaderboardRankSummary(
       totalRanked: list.length,
       pointsToNextRank: lastEntry ? Math.max(1, lastEntry.points) : 1,
       nextRankTarget: lastEntry ? lastEntry.points : null,
+      pointsToFirstRank: firstEntry ? Math.max(1, firstEntry.points + 1) : 1,
     };
   }
   const idx = list.findIndex((item) => item.userId === uid);
@@ -841,6 +852,7 @@ function buildLeaderboardRankSummary(
       totalRanked: list.length,
       pointsToNextRank: lastEntry ? Math.max(1, lastEntry.points) : 1,
       nextRankTarget: lastEntry ? lastEntry.points : null,
+      pointsToFirstRank: firstEntry ? Math.max(1, firstEntry.points + 1) : 1,
     };
   }
   const me = list[idx];
@@ -851,16 +863,19 @@ function buildLeaderboardRankSummary(
       totalRanked: list.length,
       pointsToNextRank: 0,
       nextRankTarget: me.points,
+      pointsToFirstRank: 0,
     };
   }
   const above = list[idx - 1];
   const diff = above.points > me.points ? above.points - me.points : 1;
+  const diffFirst = firstEntry.points > me.points ? firstEntry.points - me.points : 1;
   return {
     rank: me.rank,
     points: me.points,
     totalRanked: list.length,
     pointsToNextRank: diff,
     nextRankTarget: above.points,
+    pointsToFirstRank: diffFirst,
   };
 }
 
@@ -2268,6 +2283,17 @@ async function startServer() {
           if (!user || !stream || !trimmed) return;
           if (stream.commentsDisabled && user.id !== stream.creatorId) return;
 
+          const authorLevel = Math.max(
+            1,
+            Number(user.creatorLevel ?? 1),
+            getLiveLevelFromXp(user.liveXp || 0).level
+          );
+          const isAuthorVip = Boolean(
+            stream.donors?.[0]?.userId === user.id ||
+              user.isVerified ||
+              Number(user.weeklyDonorPoints ?? 0) >= 5000
+          );
+
           const chatMsg: LiveChatMessage = {
             id: crypto.randomUUID(),
             streamId: stream.id,
@@ -2275,6 +2301,8 @@ async function startServer() {
             handle: user.handle,
             displayName: user.displayName,
             authorAvatarUrl: user.avatarUrl,
+            authorLevel,
+            isAuthorVip,
             body: trimmed,
             createdAt: new Date().toISOString(),
           };
@@ -2501,8 +2529,12 @@ async function startServer() {
           const recipient =
             db.users.find((u) => u.id === targetCreatorId) ?? hostCreator;
 
+          const catalogGift = findCatalogGift(giftName);
           const giftEcon = getGiftEconomics(giftName, giftEmoji);
-          const battlePoints = Math.max(10, giftEcon.coins * 10);
+          syncBattleExpiration(stream);
+          const activeMultiplier =
+            stream.battleState?.status === 'ACTIVE' && stream.battleState.multiplier === 3 ? 3 : 1;
+          const battlePoints = Math.max(10, giftEcon.coins * 10) * activeMultiplier;
 
           // Strict server-side coin balance enforcement for viewers/participants sending gifts
           if (recipient && recipient.id !== user.id && Number(user.coinsBalance ?? 0) < giftEcon.coins) {
@@ -2526,7 +2558,8 @@ async function startServer() {
             displayName: user.displayName,
             avatarUrl: user.avatarUrl,
             giftName,
-            giftEmoji,
+            giftEmoji: catalogGift?.emoji || giftEmoji,
+            giftImageUrl: catalogGift?.imageUrl ?? null,
             count: 1,
             points: battlePoints,
             targetCreatorId,
@@ -2538,7 +2571,10 @@ async function startServer() {
           if (!stream.donorIds.includes(user.id)) {
             stream.donorIds.push(user.id);
           }
-          const xpGain = getGiftXpValue(giftName, 1);
+          const xpGain = Math.max(
+            getGiftXpValue(giftName, 1),
+            Math.min(5000, Math.round(giftEcon.coins * 1.5))
+          );
           upsertLiveSupporter(stream, user, {
             gifts: 1,
             scoreAdd: Math.max(25, xpGain),
@@ -4925,6 +4961,32 @@ async function startServer() {
     const creator = db.users.find((u) => u.id === stream.creatorId);
     const updatedItem = creator ? formatLiveStreamItem(stream, creator) : null;
     res.json({ ok: true, stream: updatedItem, battleState: stream.battleState ?? null });
+  });
+
+  app.post('/api/live/:id/battle/multiplier', requireAuth, (req: AuthedRequest, res) => {
+    const stream = db.liveStreams.find((s) => s.id === req.params.id && s.isActive);
+    if (!stream) {
+      res.status(404).json({ error: 'Transmisión no encontrada.' });
+      return;
+    }
+    if (stream.creatorId !== req.userId && stream.battleOpponentId !== req.userId) {
+      res.status(403).json({ error: 'Solo los participantes pueden cambiar el multiplicador PK.' });
+      return;
+    }
+    if (!stream.battleState || stream.battleState.status !== 'ACTIVE') {
+      res.status(400).json({ error: 'La batalla PK debe estar activa para activar x3 puntos.' });
+      return;
+    }
+    const nextMult = Number(req.body?.multiplier) === 3 ? 3 : 1;
+    stream.battleState.multiplier = nextMult;
+    saveDb();
+    broadcastAll({
+      type: 'live:battle-state',
+      streamId: stream.id,
+      battleId: stream.battleId ?? stream.battleState.battleId,
+      battleState: stream.battleState,
+    });
+    res.json({ ok: true, battleState: stream.battleState });
   });
 
   app.get('/api/live/battle-invites', requireAuth, (req: AuthedRequest, res) => {
