@@ -9,6 +9,9 @@ import {
   ChevronRight,
   Copy,
   Crop,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FolderArchive,
   Gamepad2,
   Gift,
@@ -71,6 +74,7 @@ import type {
   LiveResolution,
   LiveSettings,
   LiveStreamItem,
+  LiveStudioIngestCredentials,
   UserPublic,
   VideoAudience,
   VideoItem,
@@ -84,7 +88,14 @@ type CameraCaptureMode = 10 | 15 | 20 | 60 | 'photo';
 type StudioStage = 'capture' | 'editor' | 'details';
 type SoundTab = 'popular' | 'para-ti' | 'favoritos' | 'recientes';
 type LiveSourceMode = 'camera' | 'mobile_game' | 'studio';
-type LiveOverlaySheet = 'none' | 'rewards' | 'settings' | 'welcome' | 'game_tag' | 'studio_download';
+type LiveOverlaySheet =
+  | 'none'
+  | 'rewards'
+  | 'settings'
+  | 'welcome'
+  | 'game_tag'
+  | 'fan_club'
+  | 'studio_download';
 
 interface LiveStudioModalProps {
   initialMode?: StudioMode;
@@ -421,7 +432,7 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
 
   // Live settings & 3 LIVE modes state
   const [liveSourceMode, setLiveSourceMode] = useState<LiveSourceMode>('camera');
-  const [liveTitle, setLiveTitle] = useState('Charlando en vivo con la comunidad');
+  const [liveTitle, setLiveTitle] = useState('');
   const [liveSettings, setLiveSettings] = useState<LiveSettings>(DEFAULT_LIVE_SETTINGS);
   const [enhanceEnabled, setEnhanceEnabled] = useState(false);
   const [liveOverlaySheet, setLiveOverlaySheet] = useState<LiveOverlaySheet>('none');
@@ -431,7 +442,14 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
   const [gamePipCamera, setGamePipCamera] = useState(false);
   const [shareDualCamActive, setShareDualCamActive] = useState(false);
   const [screenCaptureActive, setScreenCaptureActive] = useState(false);
-  const [studioExpandedInfo, setStudioExpandedInfo] = useState(false);
+  const [studioCreds, setStudioCreds] = useState<LiveStudioIngestCredentials | null>(null);
+  const [studioCredsLoading, setStudioCredsLoading] = useState(false);
+  const [studioStatus, setStudioStatus] = useState<'waiting' | 'active'>('waiting');
+  const [studioActiveStreamId, setStudioActiveStreamId] = useState<string | null>(null);
+  const [showStreamKey, setShowStreamKey] = useState(false);
+  const [copiedField, setCopiedField] = useState<'rtmp' | 'key' | null>(null);
+  const [fanClubTitleDraft, setFanClubTitleDraft] = useState('');
+  const [fanClubPerkDraft, setFanClubPerkDraft] = useState('');
   const [battleSearchOpen, setBattleSearchOpen] = useState(false);
   const [battleQuery, setBattleQuery] = useState('');
   const [battleCandidates, setBattleCandidates] = useState<LiveBattleCandidate[]>([]);
@@ -723,9 +741,68 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
     if (!currentUser || !canGoLive) return;
     api
       .getLiveSettings()
-      .then((res) => setLiveSettings(res.settings))
+      .then((res) => {
+        setLiveSettings(res.settings);
+        setFanClubTitleDraft(res.settings.fanClubTitle || '');
+        setFanClubPerkDraft(res.settings.fanClubPerk || '');
+      })
       .catch(() => {});
   }, [currentUser?.id, canGoLive]);
+
+  // LIVE Studio (PC / OBS / Mux): fetch RTMP URL + Stream Key & listen for webhook/status updates
+  useEffect(() => {
+    if (!currentUser || mode !== 'live' || liveSourceMode !== 'studio') return;
+    let active = true;
+    setStudioCredsLoading(true);
+    api
+      .getOrCreateStudioKeys(false)
+      .then((res) => {
+        if (!active) return;
+        setStudioCreds(res.credentials);
+        setStudioStatus(res.credentials.status === 'active' ? 'active' : 'waiting');
+        setStudioActiveStreamId(res.credentials.activeStreamId ?? null);
+      })
+      .catch(() => {
+        if (active) {
+          onNotifyToast?.('No se pudieron cargar las claves de LIVE Studio.');
+        }
+      })
+      .finally(() => {
+        if (active) setStudioCredsLoading(false);
+      });
+
+    const unsub = subscribeWs?.((msg) => {
+      if (msg.type === 'studio:status') {
+        const nextSt = msg.status === 'active' ? 'active' : 'waiting';
+        setStudioStatus(nextSt);
+        if (typeof msg.streamId === 'string') {
+          setStudioActiveStreamId(msg.streamId);
+        }
+        if (nextSt === 'active') {
+          onNotifyToast?.('🔴 ¡Conexión OBS/Mux detectada! Tu LIVE Studio está En vivo.');
+        }
+      }
+    });
+
+    const pollTimer = window.setInterval(() => {
+      api
+        .getStudioStatus()
+        .then((st) => {
+          if (!active) return;
+          setStudioStatus(st.status === 'active' ? 'active' : 'waiting');
+          if (st.activeStreamId !== undefined) {
+            setStudioActiveStreamId(st.activeStreamId ?? null);
+          }
+        })
+        .catch(() => {});
+    }, 5000);
+
+    return () => {
+      active = false;
+      unsub?.();
+      window.clearInterval(pollTimer);
+    };
+  }, [currentUser?.id, mode, liveSourceMode, subscribeWs, onNotifyToast]);
 
   useEffect(() => {
     if (!isRecording) return;
@@ -1218,9 +1295,11 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
       getDisplayMedia?: (constraints?: MediaStreamConstraints) => Promise<MediaStream>;
     };
     if (!mediaDevices || typeof mediaDevices.getDisplayMedia !== 'function') {
+      // TODO: When packaged as a native mobile app (e.g., Flutter / React Native / Capacitor),
+      // integrate a native screen-recording plugin (flutter_screen_recording / MediaProjection / ReplayKit).
       if (!silentOnUnsupported) {
         onNotifyToast?.(
-          'Tu dispositivo móvil no permite captura de pantalla directa; se usará modo juego/cámara en vivo.'
+          'Tu dispositivo móvil no permite captura de pantalla directa en navegador; se usará modo juego/cámara en vivo.'
         );
       }
       return null;
@@ -1311,6 +1390,7 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
       let broadcastStream: MediaStream | null = null;
       let broadcastFacing: 'user' | 'environment' = facingMode;
       let broadcastCategory = category;
+      let broadcastGameCategory: string | null = null;
 
       if (activeSource === 'camera') {
         if (!streamRef.current) {
@@ -1318,10 +1398,15 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
         }
         broadcastStream = streamRef.current;
       } else {
-        // Juegos para dispositivos móviles OR LIVE Studio
+        // Modo Juegos Móviles OR LIVE Studio (Web/PWA screen share via getDisplayMedia)
         broadcastFacing = 'environment'; // never mirror screen or game text
-        broadcastCategory = activeSource === 'mobile_game' ? gameTag : 'LIVE Studio';
-        const capturedScreen = await requestScreenCapture(true);
+        if (activeSource === 'mobile_game') {
+          broadcastCategory = gameTag;
+          broadcastGameCategory = gameTag;
+        } else {
+          broadcastCategory = 'LIVE Studio';
+        }
+        const capturedScreen = await requestScreenCapture(false);
         if (capturedScreen) {
           broadcastStream = capturedScreen;
         } else if (activeSource === 'mobile_game' && gamePipCamera && streamRef.current) {
@@ -1332,19 +1417,13 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
         }
       }
 
-      const defaultTitle =
-        activeSource === 'mobile_game'
-          ? `Jugando #${gameTag} en vivo`
-          : activeSource === 'studio'
-          ? 'Transmitiendo desde ViroKlipz LIVE Studio'
-          : 'En vivo en ViroKlipz';
-
+      const trimmedTitle = liveTitle.trim().slice(0, 60);
       await api.saveLiveSettings(liveSettings).catch(() => {});
-      const res = await api.startLive(
-        liveTitle.trim() || defaultTitle,
-        broadcastCategory,
-        liveSettings
-      );
+      const res = await api.startLive(trimmedTitle, broadcastCategory, {
+        ...liveSettings,
+        liveTitle: trimmedTitle,
+        gameCategory: broadcastGameCategory,
+      });
       handedOffStreamRef.current = true;
       onLiveStarted(res.stream, broadcastStream, broadcastFacing);
     } catch (err) {
@@ -2480,11 +2559,31 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
 
   /* LIVE MODE: 3 Sub-Modes (Cámara del dispositivo | Juegos para dispositivos móviles | LIVE Studio) */
   if (mode === 'live') {
-    const rtmpServerUrl = 'rtmp://live.viroklipz.app/live';
-    const streamKey = `vk_live_${(currentUser?.handle || 'viroklipz').replace(/[^a-zA-Z0-9_]/g, '')}_2026`;
-    const studioLink = `${window.location.origin}/?studio=live&host=${encodeURIComponent(
-      currentUser?.handle || 'viroklipz'
-    )}`;
+    const rtmpServerUrl = studioCreds?.rtmpUrl || 'rtmps://global-live.mux.com:443/app';
+    const streamKey = studioCreds?.streamKey || 'Generando clave...';
+    const copyStudioField = async (field: 'rtmp' | 'key', value: string) => {
+      if (!value || value.startsWith('Generando')) return;
+      await navigator.clipboard?.writeText(value).catch(() => {});
+      setCopiedField(field);
+      onNotifyToast?.(field === 'rtmp' ? 'URL RTMP copiada al portapapeles.' : 'Stream Key copiada al portapapeles.');
+      window.setTimeout(() => {
+        setCopiedField((cur) => (cur === field ? null : cur));
+      }, 2200);
+    };
+    const handleRegenerateStudioKeys = async () => {
+      if (studioCredsLoading) return;
+      setStudioCredsLoading(true);
+      try {
+        const res = await api.getOrCreateStudioKeys(true);
+        setStudioCreds(res.credentials);
+        setStudioStatus(res.credentials.status === 'active' ? 'active' : 'waiting');
+        onNotifyToast?.('Nueva Stream Key generada.');
+      } catch {
+        onNotifyToast?.('No se pudo regenerar la clave de transmisión.');
+      } finally {
+        setStudioCredsLoading(false);
+      }
+    };
 
     const renderLiveSubModeSwitcher = (
       <div
@@ -2719,11 +2818,51 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
 
           {/* MAIN CONTENT PER LIVE MODE */}
           {liveSourceMode === 'studio' ? (
-            /* MODE 3: LIVE STUDIO (Image 4 layout, ViroKlipz branding & green CTA) */
+            /* MODE 3: LIVE STUDIO (PC / OBS + Mux Webhook Status + Web Screen Broadcast) */
             <div className="relative z-20 flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 pb-4 flex flex-col items-center justify-between gap-4">
-              <div className="w-full max-w-md rounded-2xl bg-[#141626]/90 border border-white/10 p-4 flex flex-col gap-3 shadow-2xl mt-2">
-                {/* Studio Monitor Illustration + Floating Icons */}
-                <div className="relative w-full h-36 rounded-xl bg-[#0A0D18] border border-white/10 p-2.5 flex gap-2 overflow-hidden">
+              <div className="w-full max-w-md rounded-2xl bg-[#121212]/92 border border-white/10 p-4 flex flex-col gap-3 shadow-2xl mt-2">
+                {/* Connection Status Pill (Esperando conexión... -> En vivo via Mux Webhook) */}
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-extrabold border ${
+                      studioStatus === 'active'
+                        ? 'bg-[#00F0B5]/15 border-[#00F0B5]/60 text-[#00F0B5]'
+                        : 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        studioStatus === 'active'
+                          ? 'bg-[#00F0B5] animate-ping'
+                          : 'bg-amber-400 animate-pulse'
+                      }`}
+                    />
+                    <span>{studioStatus === 'active' ? 'En vivo' : 'Esperando conexión...'}</span>
+                  </span>
+
+                  {studioStatus === 'active' && studioActiveStreamId ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenLiveStream?.(studioActiveStreamId)}
+                      className="px-3 py-1 rounded-full bg-[#00F0B5] text-[#05291E] text-xs font-extrabold hover:brightness-110"
+                    >
+                      Entrar al LIVE
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={studioCredsLoading}
+                      onClick={() => void handleRegenerateStudioKeys()}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#00F0B5] hover:underline disabled:opacity-50"
+                    >
+                      <RotateCw className={`w-3 h-3 ${studioCredsLoading ? 'animate-spin' : ''}`} />
+                      <span>Regenerar clave</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Studio Monitor Preview */}
+                <div className="relative w-full h-32 rounded-xl bg-[#0A0D18] border border-white/10 p-2.5 flex gap-2 overflow-hidden">
                   <div className="flex-1 rounded-lg bg-[#070916] border border-white/10 relative flex items-center justify-center overflow-hidden">
                     {screenCaptureActive ? (
                       <video
@@ -2735,82 +2874,109 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
                       />
                     ) : (
                       <div className="flex flex-col items-center gap-1.5 text-center px-3">
-                        <Monitor className="w-8 h-8 text-[#00F0B5]" aria-hidden="true" />
+                        <Monitor className="w-7 h-7 text-[#00F0B5]" aria-hidden="true" />
                         <span className="text-[11px] font-semibold text-[#A8AAC0]">
-                          Vista previa de PC / OBS / Pantalla
+                          {studioStatus === 'active'
+                            ? 'Señal de video recibida desde OBS / Mux'
+                            : 'Vista previa de PC / OBS / Pantalla'}
                         </span>
                       </div>
                     )}
                     <span className="absolute bottom-2 right-2 w-7 h-3 rounded bg-[#00F0B5]" />
                   </div>
-                  <div className="w-16 rounded-lg bg-[#111425] border border-white/10 flex flex-col gap-1.5 p-1.5">
+                  <div className="w-14 rounded-lg bg-[#111425] border border-white/10 flex flex-col gap-1.5 p-1.5">
                     <span className="h-2 rounded bg-white/15 w-full" />
                     <span className="h-2 rounded bg-white/10 w-4/5" />
                     <span className="h-2 rounded bg-[#00F0B5]/30 w-full" />
                     <span className="h-2 rounded bg-white/10 w-3/4" />
                   </div>
-
-                  <div className="absolute right-2 top-2 flex flex-col gap-1.5">
-                    <span className="w-7 h-7 rounded-full bg-[#1C2036]/90 border border-white/15 flex items-center justify-center text-[#00F0B5]">
-                      <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    </span>
-                    <span className="w-7 h-7 rounded-full bg-[#1C2036]/90 border border-white/15 flex items-center justify-center text-[#FFEFF2]">
-                      <MessageSquarePlus className="w-3.5 h-3.5" aria-hidden="true" />
-                    </span>
-                  </div>
                 </div>
 
-                <p className="text-xs sm:text-sm text-[#A8AAC0] leading-relaxed">
-                  Crea contenido fácilmente y transmite desde tu PC, laptop o pantalla con{' '}
-                  <strong className="text-[#FFEFF2]">ViroKlipz LIVE Studio</strong>. Nota: las
-                  claves de transmisión son para software de escritorio (OBS) o puedes transmitir
-                  tu pantalla directamente desde aquí.
+                <p className="text-xs text-[#A8AAC0] leading-relaxed">
+                  Configura estos datos en <strong className="text-[#FFEFF2]">OBS Studio</strong> (Ajustes &gt; Emisión) o presiona{' '}
+                  <strong className="text-[#00F0B5]">Transmitir</strong> para compartir tu pantalla directamente desde este navegador.
                 </p>
 
-                <button
-                  type="button"
-                  onClick={() => setStudioExpandedInfo((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#00F0B5] hover:underline w-fit"
-                >
-                  <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>{studioExpandedInfo ? 'Ocultar información' : 'Más información'}</span>
-                </button>
-
-                {studioExpandedInfo && (
-                  <div className="p-3 rounded-xl bg-[#070916] border border-[#00F0B5]/35 flex flex-col gap-2 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#A8AAC0]">Servidor RTMP:</span>
+                {/* RTMP URL + Stream Key Always Visible with Copy Buttons */}
+                <div className="p-3 rounded-xl bg-[#070916] border border-[#00F0B5]/35 flex flex-col gap-2.5 text-xs">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] font-semibold text-[#A8AAC0]">URL RTMP</span>
+                    <div className="flex items-center justify-between gap-2 bg-[#12162A] border border-white/10 rounded-lg px-2.5 py-1.5">
+                      <span className="font-mono text-[11px] text-[#00F0B5] truncate flex-1">
+                        {studioCredsLoading && !studioCreds ? 'Cargando URL...' : rtmpServerUrl}
+                      </span>
                       <button
                         type="button"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(rtmpServerUrl).catch(() => {});
-                          onNotifyToast?.('Servidor RTMP copiado.');
-                        }}
-                        className="inline-flex items-center gap-1 font-mono text-[#00F0B5] font-semibold"
+                        onClick={() => void copyStudioField('rtmp', rtmpServerUrl)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#00F0B5]/15 text-[#00F0B5] font-bold hover:bg-[#00F0B5]/25 shrink-0"
                       >
-                        <span className="truncate max-w-[170px]">{rtmpServerUrl}</span>
-                        <Copy className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      </button>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[#A8AAC0]">Clave de emisión:</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(streamKey).catch(() => {});
-                          onNotifyToast?.('Clave de transmisión copiada.');
-                        }}
-                        className="inline-flex items-center gap-1 font-mono text-[#FFEFF2] font-semibold"
-                      >
-                        <span className="truncate max-w-[150px]">{streamKey}</span>
-                        <Copy className="w-3 h-3 text-[#00F0B5] shrink-0" aria-hidden="true" />
+                        {copiedField === 'rtmp' ? (
+                          <>
+                            <Check className="w-3 h-3" aria-hidden="true" />
+                            <span>Copiado</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" aria-hidden="true" />
+                            <span>Copiar</span>
+                          </>
+                        )}
                       </button>
                     </div>
                   </div>
-                )}
+
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-[#A8AAC0]">Stream Key</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowStreamKey((v) => !v)}
+                        className="inline-flex items-center gap-1 text-[10px] text-[#A8AAC0] hover:text-white"
+                      >
+                        {showStreamKey ? (
+                          <>
+                            <EyeOff className="w-3 h-3" aria-hidden="true" />
+                            <span>Ocultar</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-3 h-3" aria-hidden="true" />
+                            <span>Mostrar</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 bg-[#12162A] border border-white/10 rounded-lg px-2.5 py-1.5">
+                      <span className="font-mono text-[11px] text-[#FFEFF2] truncate flex-1">
+                        {studioCredsLoading && !studioCreds
+                          ? 'Generando clave...'
+                          : showStreamKey
+                          ? streamKey
+                          : `${streamKey.slice(0, 8)}••••••••••••`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void copyStudioField('key', streamKey)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#00F0B5]/15 text-[#00F0B5] font-bold hover:bg-[#00F0B5]/25 shrink-0"
+                      >
+                        {copiedField === 'key' ? (
+                          <>
+                            <Check className="w-3 h-3" aria-hidden="true" />
+                            <span>Copiado</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" aria-hidden="true" />
+                            <span>Copiar</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              {/* Quick Studio Actions: Transmitir + Compartir cámara */}
+              {/* Quick Studio Actions: Transmitir (Web Screen Share) + Compartir cámara */}
               <div className="w-full max-w-md flex flex-col items-center gap-4 mt-auto">
                 <div className="flex items-center justify-center gap-10">
                   <button
@@ -2827,7 +2993,9 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
                     >
                       <Cast className="w-5 h-5" aria-hidden="true" />
                     </span>
-                    <span className="text-xs font-semibold">Transmitir</span>
+                    <span className="text-xs font-semibold">
+                      {screenCaptureActive ? 'Pantalla lista' : 'Transmitir'}
+                    </span>
                   </button>
 
                   <button
@@ -2857,27 +3025,27 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => {
-                    if (screenCaptureActive) {
-                      void handleStartLive('studio');
-                    } else {
-                      void navigator.clipboard?.writeText(studioLink).catch(() => {});
-                      setLiveOverlaySheet('studio_download');
-                    }
-                  }}
-                  className="w-full min-h-[52px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#00F0B5] text-[#05291E] text-sm sm:text-base font-extrabold shadow-xl hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-60"
-                >
-                  <span>
-                    {screenCaptureActive
-                      ? submitting
-                        ? 'Iniciando LIVE Studio...'
-                        : 'Emitir LIVE Studio ahora'
-                      : 'Obtener enlace de descarga'}
-                  </span>
-                </button>
+                {screenCaptureActive ? (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleStartLive('studio')}
+                    className="w-full min-h-[52px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#00F0B5] text-[#05291E] text-sm sm:text-base font-extrabold shadow-xl hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-60"
+                  >
+                    <Radio className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{submitting ? 'Iniciando LIVE Studio...' : 'Emitir LIVE Studio ahora'}</span>
+                  </button>
+                ) : (
+                  <a
+                    href="https://obsproject.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full min-h-[52px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full bg-[#00F0B5] text-[#05291E] text-sm sm:text-base font-extrabold shadow-xl hover:brightness-110 active:scale-[0.98] transition-all"
+                  >
+                    <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>Obtener enlace de descarga</span>
+                  </a>
+                )}
               </div>
             </div>
           ) : (
@@ -2990,7 +3158,7 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
 
                   <button
                     type="button"
-                    onClick={cycleLiveAudience}
+                    onClick={() => setLiveOverlaySheet('fan_club')}
                     className="flex flex-col items-center gap-1 text-[#FFEFF2]"
                   >
                     <span
@@ -3050,7 +3218,7 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
                       <input
                         id="live-title-input"
                         type="text"
-                        maxLength={90}
+                        maxLength={60}
                         value={liveTitle}
                         onChange={(e) => setLiveTitle(e.target.value)}
                         placeholder="Añade un título a tu LIVE..."
@@ -3064,7 +3232,7 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
                     <input
                       id="live-title-input"
                       type="text"
-                      maxLength={90}
+                      maxLength={60}
                       value={liveTitle}
                       onChange={(e) => setLiveTitle(e.target.value)}
                       placeholder="Título de tu partida en vivo..."
@@ -3106,6 +3274,7 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
                     {liveOverlaySheet === 'settings' && 'Ajustes de transmisión'}
                     {liveOverlaySheet === 'welcome' && 'Servicio+ · Mensaje de bienvenida'}
                     {liveOverlaySheet === 'game_tag' && 'Elegir juego en vivo'}
+                    {liveOverlaySheet === 'fan_club' && 'Club de fans · Beneficios'}
                     {liveOverlaySheet === 'studio_download' && 'ViroKlipz LIVE Studio'}
                   </h2>
                   <button
@@ -3160,6 +3329,33 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
                         ))}
                       </div>
                     </div>
+
+                    {liveSourceMode === 'mobile_game' && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Orientación de pantalla</span>
+                        <div className="flex items-center gap-1.5">
+                          {(
+                            [
+                              { id: 'portrait', label: 'Vertical' },
+                              { id: 'landscape', label: 'Paisaje' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setGameOrientation(opt.id)}
+                              className={`px-3 py-1.5 rounded-lg font-bold ${
+                                gameOrientation === opt.id
+                                  ? 'bg-[#00F0B5] text-[#05291E]'
+                                  : 'bg-[#15182C] text-[#A8AAC0]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="flex items-center justify-between gap-2">
                       <span>Flash de cámara</span>
@@ -3285,21 +3481,101 @@ export const LiveStudioModal: React.FC<LiveStudioModalProps> = ({
                   </div>
                 )}
 
+                {liveOverlaySheet === 'fan_club' && (
+                  <div className="flex flex-col gap-3 text-xs text-[#E2E4FC]">
+                    <div className="flex flex-col gap-1.5">
+                      <span className="font-semibold text-[#A8AAC0]">Acceso al LIVE</span>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {audienceOptions.map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              setLiveSettings((prev) => ({ ...prev, audience: opt.value }))
+                            }
+                            className={`px-2 py-2 rounded-xl font-bold text-center border transition-colors ${
+                              liveSettings.audience === opt.value
+                                ? 'bg-[#00F0B5] border-[#00F0B5] text-[#05291E]'
+                                : 'bg-[#15182C] border-white/10 text-[#E2E4FC]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="fan-club-title" className="font-semibold text-[#A8AAC0]">
+                        Nombre de insignia del Club de fans
+                      </label>
+                      <input
+                        id="fan-club-title"
+                        type="text"
+                        maxLength={40}
+                        value={fanClubTitleDraft}
+                        onChange={(e) => setFanClubTitleDraft(e.target.value)}
+                        placeholder="Ej. Escuadrón VIP"
+                        className="w-full rounded-xl bg-[#15182C] border border-white/15 px-3 py-2 text-xs text-[#FFEFF2] placeholder:text-[#A8AAC0] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="fan-club-perk" className="font-semibold text-[#A8AAC0]">
+                        Beneficio exclusivo para miembros
+                      </label>
+                      <input
+                        id="fan-club-perk"
+                        type="text"
+                        maxLength={120}
+                        value={fanClubPerkDraft}
+                        onChange={(e) => setFanClubPerkDraft(e.target.value)}
+                        placeholder="Ej. Partidas privadas + insignia destacada en el chat"
+                        className="w-full rounded-xl bg-[#15182C] border border-white/15 px-3 py-2 text-xs text-[#FFEFF2] placeholder:text-[#A8AAC0] focus:outline-none"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const updated: LiveSettings = {
+                          ...liveSettings,
+                          fanClubTitle: fanClubTitleDraft.trim(),
+                          fanClubPerk: fanClubPerkDraft.trim(),
+                        };
+                        setLiveSettings(updated);
+                        void api.saveLiveSettings(updated).catch(() => {});
+                        setLiveOverlaySheet('none');
+                        onNotifyToast?.('Beneficios del Club de fans guardados.');
+                      }}
+                      className="min-h-[44px] rounded-full bg-[#00F0B5] text-[#05291E] text-xs font-extrabold hover:brightness-110"
+                    >
+                      Guardar beneficios de fans
+                    </button>
+                  </div>
+                )}
+
                 {liveOverlaySheet === 'studio_download' && (
                   <div className="flex flex-col gap-3 text-xs text-[#E2E4FC]">
                     <p className="text-[#A8AAC0] leading-relaxed">
-                      Enlace de acceso de <strong className="text-[#FFEFF2]">ViroKlipz LIVE Studio</strong> copiado. Puedes abrirlo en tu PC/Mac para conectar OBS o iniciar la transmisión de pantalla directamente ahora:
+                      Descarga <strong className="text-[#FFEFF2]">OBS Studio</strong> para transmitir desde tu PC/Mac con tus claves RTMP, o inicia una transmisión directa compartiendo tu pantalla:
                     </p>
-                    <div className="p-2.5 rounded-xl bg-[#15182C] border border-white/10 font-mono text-[11px] text-[#00F0B5] break-all">
-                      {studioLink}
-                    </div>
+                    <a
+                      href="https://obsproject.com/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] rounded-full bg-[#00F0B5] text-[#05291E] text-xs font-extrabold inline-flex items-center justify-center gap-2"
+                    >
+                      <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                      <span>Ir a obsproject.com</span>
+                    </a>
                     <button
                       type="button"
                       onClick={() => {
                         setLiveOverlaySheet('none');
                         void handleStartLive('studio');
                       }}
-                      className="min-h-[44px] rounded-full bg-[#00F0B5] text-[#05291E] text-xs font-extrabold"
+                      className="min-h-[42px] rounded-full bg-[#15182C] border border-white/15 text-[#FFEFF2] text-xs font-bold"
                     >
                       Transmitir pantalla ahora
                     </button>

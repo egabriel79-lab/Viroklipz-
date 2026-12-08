@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Award,
   BookOpen,
+  Camera,
   Check,
   ChevronRight,
   Copy,
@@ -17,6 +18,7 @@ import {
   Megaphone,
   MessageCircle,
   MessageSquare,
+  MessageSquarePlus,
   Mic,
   MicOff,
   Music,
@@ -37,6 +39,7 @@ import {
   SwitchCamera,
   User,
   Users,
+  VideoOff,
   Volume2,
   Wand2,
   X,
@@ -1330,6 +1333,8 @@ interface LiveMoreControlsSheetProps {
   resolution: LiveResolution;
   audience: LiveAudience;
   onClose: () => void;
+  camEnabled: boolean;
+  onToggleCam: () => void;
   onFlipCamera: () => void;
   isMirrored: boolean;
   onToggleMirror: () => void;
@@ -1338,6 +1343,11 @@ interface LiveMoreControlsSheetProps {
   onToggleMic: () => void;
   isPaused: boolean;
   onTogglePause: () => void;
+  hasActiveEffects: boolean;
+  onOpenEffects: () => void;
+  onOpenInteract: () => void;
+  guestRequestsCount: number;
+  onOpenGuestRequests: () => void;
   giftsDisabled: boolean;
   onToggleGiftsDisabled: () => void;
   commentsDisabled: boolean;
@@ -1345,6 +1355,8 @@ interface LiveMoreControlsSheetProps {
   onToggleCommentsDisabled: () => void;
   showAboutMe: boolean;
   onToggleAboutMe: () => void;
+  allowHighlights: boolean;
+  onToggleAllowHighlights: () => void;
   onUpdateTitle: (nextTitle: string) => Promise<void>;
   campaignTitle: string;
   campaignTarget: number;
@@ -1365,6 +1377,8 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
   streamTitle,
   resolution,
   onClose,
+  camEnabled,
+  onToggleCam,
   onFlipCamera,
   isMirrored,
   onToggleMirror,
@@ -1373,6 +1387,11 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
   onToggleMic,
   isPaused,
   onTogglePause,
+  hasActiveEffects,
+  onOpenEffects,
+  onOpenInteract,
+  guestRequestsCount,
+  onOpenGuestRequests,
   giftsDisabled,
   onToggleGiftsDisabled,
   commentsDisabled,
@@ -1380,6 +1399,8 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
   onToggleCommentsDisabled,
   showAboutMe,
   onToggleAboutMe,
+  allowHighlights,
+  onToggleAllowHighlights,
   onUpdateTitle,
   campaignTitle,
   campaignTarget,
@@ -1407,37 +1428,68 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end justify-center"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-end justify-center"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-t-3xl bg-[#F4F5F7] text-slate-900 p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col gap-3.5 shadow-2xl max-h-[85vh] overflow-y-auto"
+        className="w-full max-w-md rounded-t-3xl bg-[#121212]/95 backdrop-blur-2xl border-t border-white/15 text-white p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col gap-3.5 shadow-2xl max-h-[85vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="w-10 h-1 rounded-full bg-white/20 mx-auto" />
         {subPanel === 'main' && (
           <>
-            {/* Top Row: 4 Circular Buttons (Flip, Mirror, Mic, Pause) */}
-            <div className="grid grid-cols-4 gap-2 py-2 place-items-center">
+            {/* Top Row: Camera, Flip, Mirror, Mic */}
+            <div className="grid grid-cols-4 gap-2 py-1.5 place-items-center">
+              <button
+                type="button"
+                onClick={onToggleCam}
+                aria-label={camEnabled ? 'Apagar cámara' : 'Encender cámara'}
+                className="flex flex-col items-center gap-1.5"
+              >
+                <span
+                  className={`w-12 h-12 rounded-full flex items-center justify-center border transition-all ${
+                    camEnabled
+                      ? 'bg-[#00BCD4]/20 border-[#00BCD4] text-[#00BCD4] shadow-[0_0_12px_rgba(0,188,212,0.4)]'
+                      : 'bg-[#E91E63]/20 border-[#E91E63] text-[#E91E63]'
+                  }`}
+                >
+                  {camEnabled ? (
+                    <Camera className="w-5 h-5" aria-hidden="true" />
+                  ) : (
+                    <VideoOff className="w-5 h-5" aria-hidden="true" />
+                  )}
+                </span>
+                <span className="text-[11px] font-medium text-white/85">Cámara</span>
+              </button>
+
               <button
                 type="button"
                 onClick={onFlipCamera}
                 aria-label="Girar cámara"
-                className="w-12 h-12 rounded-full bg-slate-200/80 hover:bg-slate-300 text-slate-800 flex items-center justify-center transition-colors"
+                className="flex flex-col items-center gap-1.5"
               >
-                <SwitchCamera className="w-5 h-5" aria-hidden="true" />
+                <span className="w-12 h-12 rounded-full bg-white/10 border border-white/15 hover:bg-white/20 text-white flex items-center justify-center transition-colors">
+                  <SwitchCamera className="w-5 h-5" aria-hidden="true" />
+                </span>
+                <span className="text-[11px] font-medium text-white/85">Girar</span>
               </button>
 
               <button
                 type="button"
                 onClick={onToggleMirror}
                 aria-label="Reflejar cámara"
-                className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
-                  isMirrored
-                    ? 'bg-emerald-500 text-white'
-                    : 'bg-slate-200/80 hover:bg-slate-300 text-slate-800'
-                }`}
+                className="flex flex-col items-center gap-1.5"
               >
-                <FlipHorizontal2 className="w-5 h-5" aria-hidden="true" />
+                <span
+                  className={`w-12 h-12 rounded-full border flex items-center justify-center transition-colors ${
+                    isMirrored
+                      ? 'bg-[#00BCD4]/20 border-[#00BCD4] text-[#00BCD4]'
+                      : 'bg-white/10 border-white/15 hover:bg-white/20 text-white'
+                  }`}
+                >
+                  <FlipHorizontal2 className="w-5 h-5" aria-hidden="true" />
+                </span>
+                <span className="text-[11px] font-medium text-white/85">Reflejar</span>
               </button>
 
               <button
@@ -1445,56 +1497,137 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
                 onClick={onToggleMic}
                 disabled={!hasAudioTrack}
                 aria-label={micEnabled ? 'Silenciar micrófono' : 'Activar micrófono'}
-                className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors disabled:opacity-40 ${
-                  !micEnabled
-                    ? 'bg-rose-500 text-white'
-                    : 'bg-slate-200/80 hover:bg-slate-300 text-slate-800'
-                }`}
+                className="flex flex-col items-center gap-1.5 disabled:opacity-40"
               >
-                {micEnabled ? (
-                  <Mic className="w-5 h-5" aria-hidden="true" />
-                ) : (
-                  <MicOff className="w-5 h-5" aria-hidden="true" />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={onTogglePause}
-                aria-label={isPaused ? 'Reanudar LIVE' : 'Pausar LIVE'}
-                className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${
-                  isPaused
-                    ? 'bg-amber-500 text-white'
-                    : 'bg-slate-200/80 hover:bg-slate-300 text-slate-800'
-                }`}
-              >
-                {isPaused ? (
-                  <Play className="w-5 h-5" aria-hidden="true" />
-                ) : (
-                  <Pause className="w-5 h-5" aria-hidden="true" />
-                )}
+                <span
+                  className={`w-12 h-12 rounded-full border flex items-center justify-center transition-colors ${
+                    !micEnabled
+                      ? 'bg-[#E91E63]/20 border-[#E91E63] text-[#E91E63]'
+                      : 'bg-white/10 border-white/15 hover:bg-white/20 text-white'
+                  }`}
+                >
+                  {micEnabled ? (
+                    <Mic className="w-5 h-5" aria-hidden="true" />
+                  ) : (
+                    <MicOff className="w-5 h-5" aria-hidden="true" />
+                  )}
+                </span>
+                <span className="text-[11px] font-medium text-white/85">Micrófono</span>
               </button>
             </div>
 
-            {/* White Grouped List Card */}
-            <div className="rounded-2xl bg-white divide-y divide-slate-100 shadow-sm overflow-hidden">
+            {/* Primary Moved Actions: Efectos, Ajustes, Interactuar, Invitados */}
+            <div className="rounded-2xl bg-white/[0.06] border border-white/10 divide-y divide-white/10 overflow-hidden">
               <button
                 type="button"
-                onClick={onToggleGiftsDisabled}
-                className="w-full min-h-[50px] px-4 flex items-center justify-between text-sm font-semibold text-slate-900 hover:bg-slate-50"
+                onClick={() => {
+                  onClose();
+                  onOpenEffects();
+                }}
+                className="w-full min-h-[50px] px-4 flex items-center justify-between text-sm font-semibold text-white hover:bg-white/5"
               >
                 <span className="inline-flex items-center gap-3">
-                  <Gift className="w-5 h-5 text-slate-700" aria-hidden="true" />
-                  <span>Regalos LIVE</span>
+                  <Wand2
+                    className={`w-5 h-5 ${hasActiveEffects ? 'text-[#00BCD4]' : 'text-white'}`}
+                    aria-hidden="true"
+                  />
+                  <span>Efectos y música</span>
                 </span>
-                <span className="inline-flex items-center gap-2 text-xs text-slate-500">
-                  {!giftsDisabled && <span className="w-2 h-2 rounded-full bg-rose-500" />}
-                  <span>{giftsDisabled ? 'Desactivados' : 'Activos'}</span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5 text-xs text-white/60">
+                  {hasActiveEffects && <span className="text-[#00BCD4] font-bold">Activo</span>}
+                  <ChevronRight className="w-4 h-4 text-white/40" aria-hidden="true" />
                 </span>
               </button>
 
-              <div className="w-full min-h-[50px] px-4 flex items-center justify-between text-sm font-semibold text-slate-900">
+              <button
+                type="button"
+                onClick={() => setSubPanel('settings')}
+                className="w-full min-h-[50px] px-4 flex items-center justify-between text-sm font-semibold text-white hover:bg-white/5"
+              >
+                <span className="inline-flex items-center gap-3">
+                  <Settings className="w-5 h-5 text-white" aria-hidden="true" />
+                  <span>Ajustes</span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-white/40" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenInteract();
+                }}
+                className="w-full min-h-[50px] px-4 flex items-center justify-between text-sm font-semibold text-white hover:bg-white/5"
+              >
+                <span className="inline-flex items-center gap-3">
+                  <MessageSquarePlus className="w-5 h-5 text-white" aria-hidden="true" />
+                  <span>Encuestas y dinámicas</span>
+                </span>
+                <ChevronRight className="w-4 h-4 text-white/40" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenGuestRequests();
+                }}
+                className="w-full min-h-[50px] px-4 flex items-center justify-between text-sm font-semibold text-white hover:bg-white/5"
+              >
+                <span className="inline-flex items-center gap-3">
+                  <Users
+                    className={`w-5 h-5 ${guestRequestsCount > 0 ? 'text-[#E91E63]' : 'text-white'}`}
+                    aria-hidden="true"
+                  />
+                  <span>Solicitudes de invitados</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-xs text-white/60">
+                  {guestRequestsCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#E91E63] text-white text-[10px] font-bold tabular-nums">
+                      {guestRequestsCount}
+                    </span>
+                  )}
+                  <ChevronRight className="w-4 h-4 text-white/40" aria-hidden="true" />
+                </span>
+              </button>
+            </div>
+
+            {/* Stream Controls List */}
+            <div className="rounded-2xl bg-white/[0.06] border border-white/10 divide-y divide-white/10 overflow-hidden">
+              <button
+                type="button"
+                onClick={onTogglePause}
+                className="w-full min-h-[48px] px-4 flex items-center justify-between text-sm font-semibold text-white hover:bg-white/5"
+              >
+                <span className="inline-flex items-center gap-3">
+                  {isPaused ? (
+                    <Play className="w-5 h-5 text-[#00BCD4]" aria-hidden="true" />
+                  ) : (
+                    <Pause className="w-5 h-5 text-white" aria-hidden="true" />
+                  )}
+                  <span>{isPaused ? 'Reanudar LIVE' : 'Pausar LIVE'}</span>
+                </span>
+                <span className="text-xs text-white/60">{isPaused ? 'Pausado' : 'En vivo'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleGiftsDisabled}
+                className="w-full min-h-[48px] px-4 flex items-center justify-between text-sm font-semibold text-white hover:bg-white/5"
+              >
+                <span className="inline-flex items-center gap-3">
+                  <Gift
+                    className={`w-5 h-5 ${!giftsDisabled ? 'text-[#E91E63]' : 'text-white/60'}`}
+                    aria-hidden="true"
+                  />
+                  <span>Regalos LIVE</span>
+                </span>
+                <span className="text-xs text-white/60">
+                  {giftsDisabled ? 'Desactivados' : 'Activos'}
+                </span>
+              </button>
+
+              <div className="w-full min-h-[48px] px-4 flex items-center justify-between text-sm font-semibold text-white">
                 <button
                   type="button"
                   onClick={() => {
@@ -1503,13 +1636,13 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
                   }}
                   className="flex-1 flex items-center gap-3 text-left py-2"
                 >
-                  <MessageCircle className="w-5 h-5 text-slate-700" aria-hidden="true" />
-                  <span>Comentario</span>
+                  <MessageCircle className="w-5 h-5 text-white" aria-hidden="true" />
+                  <span>Escribir comentario</span>
                 </button>
                 <button
                   type="button"
                   onClick={onToggleCommentsDisabled}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-900 px-2 py-1"
+                  className="text-xs font-semibold text-[#00BCD4] hover:text-white px-2 py-1"
                 >
                   {commentsDisabled ? 'Desactivados' : 'Abiertos'}
                 </button>
@@ -1518,48 +1651,45 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
               <button
                 type="button"
                 onClick={onToggleAboutMe}
-                className="w-full min-h-[50px] px-4 flex items-center justify-between text-sm font-semibold text-slate-900 hover:bg-slate-50"
+                className="w-full min-h-[48px] px-4 flex items-center justify-between text-sm font-semibold text-white hover:bg-white/5"
               >
                 <span className="inline-flex items-center gap-3">
-                  <Megaphone className="w-5 h-5 text-slate-700" aria-hidden="true" />
+                  <Megaphone className="w-5 h-5 text-white" aria-hidden="true" />
                   <span>Acerca de mí</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                  <span>{showAboutMe ? 'Visible' : 'Oculto'}</span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" aria-hidden="true" />
-                </span>
+                <span className="text-xs text-white/60">{showAboutMe ? 'Visible' : 'Oculto'}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setSubPanel('title')}
-                className="w-full min-h-[50px] px-4 flex items-center justify-between text-sm font-semibold text-slate-900 hover:bg-slate-50"
+                className="w-full min-h-[48px] px-4 flex items-center justify-between text-sm font-semibold text-white hover:bg-white/5"
               >
                 <span className="inline-flex items-center gap-3">
-                  <Pencil className="w-5 h-5 text-slate-700" aria-hidden="true" />
+                  <Pencil className="w-5 h-5 text-white" aria-hidden="true" />
                   <span>Título del LIVE</span>
                 </span>
-                <ChevronRight className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                <ChevronRight className="w-4 h-4 text-white/40" aria-hidden="true" />
               </button>
 
               <button
                 type="button"
                 onClick={() => setSubPanel('campaign')}
-                className="w-full min-h-[50px] px-4 flex items-center justify-between text-sm font-semibold text-slate-900 hover:bg-slate-50"
+                className="w-full min-h-[48px] px-4 flex items-center justify-between text-sm font-semibold text-white hover:bg-white/5"
               >
                 <span className="inline-flex items-center gap-3">
-                  <Award className="w-5 h-5 text-slate-700" aria-hidden="true" />
+                  <Award className="w-5 h-5 text-white" aria-hidden="true" />
                   <span>Campañas</span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1.5 text-xs text-white/60">
                   <span>{campaignTitle ? campaignTitle : 'Nuevo'}</span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                  <ChevronRight className="w-4 h-4 text-white/40" aria-hidden="true" />
                 </span>
               </button>
 
-              <div className="w-full min-h-[52px] px-4 flex items-center justify-between text-sm font-semibold text-slate-900">
+              <div className="w-full min-h-[50px] px-4 flex items-center justify-between text-sm font-semibold text-white">
                 <span className="inline-flex items-center gap-3">
-                  <Sliders className="w-5 h-5 text-slate-700" aria-hidden="true" />
+                  <Sliders className="w-5 h-5 text-white" aria-hidden="true" />
                   <span>Eliminar ruido de fondo</span>
                 </span>
                 <button
@@ -1569,7 +1699,7 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
                   aria-label="Eliminar ruido de fondo"
                   onClick={onToggleNoiseReduction}
                   className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center ${
-                    noiseReduction ? 'bg-emerald-500 justify-end' : 'bg-slate-300 justify-start'
+                    noiseReduction ? 'bg-[#00BCD4] justify-end' : 'bg-white/20 justify-start'
                   }`}
                 >
                   <span className="w-5 h-5 rounded-full bg-white shadow" />
@@ -1577,26 +1707,13 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
               </div>
             </div>
 
-            {/* Separate Ajustes Card */}
-            <button
-              type="button"
-              onClick={() => setSubPanel('settings')}
-              className="w-full min-h-[52px] rounded-2xl bg-white px-4 flex items-center justify-between text-sm font-semibold text-slate-900 shadow-sm hover:bg-slate-50"
-            >
-              <span className="inline-flex items-center gap-3">
-                <Settings className="w-5 h-5 text-slate-700" aria-hidden="true" />
-                <span>Ajustes</span>
-              </span>
-              <ChevronRight className="w-4 h-4 text-slate-400" aria-hidden="true" />
-            </button>
-
             {/* Footer Help */}
-            <div className="pt-1 pb-1 text-center text-xs text-slate-500">
+            <div className="pt-1 pb-1 text-center text-xs text-white/55">
               <span>¿Necesitas ayuda? </span>
               <button
                 type="button"
                 onClick={() => setSubPanel('report')}
-                className="font-bold text-slate-800 hover:underline"
+                className="font-bold text-white hover:underline"
               >
                 Informar un problema
               </button>
@@ -1605,51 +1722,52 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
         )}
 
         {subPanel === 'title' && (
-          <div className="rounded-2xl bg-white p-4 flex flex-col gap-3">
+          <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-bold text-slate-900">Editar título del LIVE</h4>
+              <h4 className="text-sm font-bold text-white">Editar título del LIVE</h4>
               <button
                 type="button"
                 onClick={() => setSubPanel('main')}
-                className="text-xs font-semibold text-slate-500"
+                className="text-xs font-semibold text-[#00BCD4]"
               >
                 Volver
               </button>
             </div>
             <input
               type="text"
-              maxLength={120}
+              maxLength={60}
               value={titleDraft}
-              onChange={(e) => setTitleDraft(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl bg-slate-100 px-3 text-sm text-slate-900"
+              onChange={(e) => setTitleDraft(e.target.value.slice(0, 60))}
+              placeholder="Añade un título a tu LIVE (máx. 60 caracteres)..."
+              className="w-full min-h-[44px] rounded-xl bg-black/50 border border-white/15 px-3 text-sm text-white focus:outline-none focus:border-[#E91E63]"
             />
             <button
               type="button"
-              disabled={saving || !titleDraft.trim()}
+              disabled={saving}
               onClick={async () => {
                 setSaving(true);
                 try {
-                  await onUpdateTitle(titleDraft.trim());
+                  await onUpdateTitle(titleDraft.trim().slice(0, 60));
                   setSubPanel('main');
                 } finally {
                   setSaving(false);
                 }
               }}
-              className="w-full min-h-[44px] rounded-xl bg-emerald-500 text-white text-sm font-bold disabled:opacity-50"
+              className="w-full min-h-[44px] rounded-xl bg-[#E91E63] text-white text-sm font-bold disabled:opacity-50"
             >
-              {saving ? 'Guardando...' : 'Actualizar título'}
+              {saving ? 'Guardando...' : 'Guardar'}
             </button>
           </div>
         )}
 
         {subPanel === 'campaign' && (
-          <div className="rounded-2xl bg-white p-4 flex flex-col gap-3">
+          <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-bold text-slate-900">Campaña del LIVE</h4>
+              <h4 className="text-sm font-bold text-white">Campaña del LIVE</h4>
               <button
                 type="button"
                 onClick={() => setSubPanel('main')}
-                className="text-xs font-semibold text-slate-500"
+                className="text-xs font-semibold text-[#00BCD4]"
               >
                 Volver
               </button>
@@ -1660,17 +1778,17 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
               value={campaignDraft}
               onChange={(e) => setCampaignDraft(e.target.value)}
               placeholder="Título de la campaña..."
-              className="w-full min-h-[44px] rounded-xl bg-slate-100 px-3 text-sm text-slate-900"
+              className="w-full min-h-[44px] rounded-xl bg-black/50 border border-white/15 px-3 text-sm text-white focus:outline-none focus:border-[#00BCD4]"
             />
-            <div className="flex items-center justify-between bg-slate-100 rounded-xl px-3 py-2 text-xs">
-              <span className="font-semibold text-slate-700">Meta de apoyo:</span>
+            <div className="flex items-center justify-between bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs">
+              <span className="font-semibold text-white/80">Meta de apoyo:</span>
               <input
                 type="number"
                 min={1}
                 max={10000}
                 value={campaignTargetDraft}
                 onChange={(e) => setCampaignTargetDraft(Number(e.target.value) || 1)}
-                className="w-20 rounded-lg bg-white px-2 py-1 text-right font-bold"
+                className="w-20 rounded-lg bg-white/10 px-2 py-1 text-right font-bold text-white"
               />
             </div>
             <button
@@ -1685,7 +1803,7 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
                   setSaving(false);
                 }
               }}
-              className="w-full min-h-[44px] rounded-xl bg-emerald-500 text-white text-sm font-bold disabled:opacity-50"
+              className="w-full min-h-[44px] rounded-xl bg-[#E91E63] text-white text-sm font-bold disabled:opacity-50"
             >
               {saving ? 'Activando...' : 'Activar campaña'}
             </button>
@@ -1693,18 +1811,18 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
         )}
 
         {subPanel === 'settings' && (
-          <div className="rounded-2xl bg-white p-4 flex flex-col gap-3">
+          <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-4 flex flex-col gap-3.5">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-bold text-slate-900">Ajustes avanzados</h4>
+              <h4 className="text-sm font-bold text-white">Ajustes avanzados</h4>
               <button
                 type="button"
                 onClick={() => setSubPanel('main')}
-                className="text-xs font-semibold text-slate-500"
+                className="text-xs font-semibold text-[#00BCD4]"
               >
                 Volver
               </button>
             </div>
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-800">
+            <div className="flex items-center justify-between text-xs font-semibold text-white/90">
               <span>Calidad de video</span>
               <div className="flex items-center gap-1.5">
                 {(['720', '1080'] as const).map((r) => (
@@ -1714,8 +1832,8 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
                     onClick={() => onChangeResolution(r)}
                     className={`px-3 py-1.5 rounded-lg font-mono font-bold ${
                       resolution === r
-                        ? 'bg-emerald-500 text-white'
-                        : 'bg-slate-100 text-slate-600'
+                        ? 'bg-[#00BCD4] text-[#032126]'
+                        : 'bg-white/10 text-white/75'
                     }`}
                   >
                     {r}p
@@ -1723,22 +1841,31 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
                 ))}
               </div>
             </div>
-            <label className="flex items-center justify-between text-xs font-semibold text-slate-800 cursor-pointer">
+            <label className="flex items-center justify-between text-xs font-semibold text-white/90 cursor-pointer">
               <span>Favoritos del público</span>
               <input
                 type="checkbox"
                 checked={audienceFavoritesEnabled}
                 onChange={onToggleAudienceFavorites}
-                className="accent-emerald-500 w-4 h-4"
+                className="accent-[#00BCD4] w-4 h-4"
               />
             </label>
-            <label className="flex items-center justify-between text-xs font-semibold text-slate-800 cursor-pointer">
+            <label className="flex items-center justify-between text-xs font-semibold text-white/90 cursor-pointer">
               <span>Alerta VIP Donador</span>
               <input
                 type="checkbox"
                 checked={vipDonorAlertEnabled}
                 onChange={onToggleVipDonorAlert}
-                className="accent-emerald-500 w-4 h-4"
+                className="accent-[#E91E63] w-4 h-4"
+              />
+            </label>
+            <label className="flex items-center justify-between text-xs font-semibold text-white/90 cursor-pointer">
+              <span>Momentos destacados de fans</span>
+              <input
+                type="checkbox"
+                checked={allowHighlights}
+                onChange={onToggleAllowHighlights}
+                className="accent-[#00BCD4] w-4 h-4"
               />
             </label>
             <button
@@ -1747,7 +1874,7 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
                 onClose();
                 onRequestEndLive();
               }}
-              className="w-full min-h-[44px] rounded-xl bg-rose-600 text-white text-xs font-bold mt-1"
+              className="w-full min-h-[44px] rounded-xl bg-[#E91E63] text-white text-xs font-bold mt-1"
             >
               Finalizar transmisión LIVE
             </button>
@@ -1755,16 +1882,16 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
         )}
 
         {subPanel === 'report' && (
-          <div className="rounded-2xl bg-white p-4 flex flex-col gap-3">
+          <div className="rounded-2xl bg-white/[0.06] border border-white/10 p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-bold text-slate-900 inline-flex items-center gap-1.5">
-                <AlertCircle className="w-4 h-4 text-rose-500" aria-hidden="true" />
+              <h4 className="text-sm font-bold text-white inline-flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4 text-[#E91E63]" aria-hidden="true" />
                 <span>Informar un problema</span>
               </h4>
               <button
                 type="button"
                 onClick={() => setSubPanel('main')}
-                className="text-xs font-semibold text-slate-500"
+                className="text-xs font-semibold text-[#00BCD4]"
               >
                 Volver
               </button>
@@ -1775,7 +1902,7 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
               value={reportText}
               onChange={(e) => setReportText(e.target.value)}
               placeholder="Describe brevemente el problema durante tu LIVE..."
-              className="w-full rounded-xl bg-slate-100 p-3 text-xs text-slate-900 focus:outline-none"
+              className="w-full rounded-xl bg-black/50 border border-white/15 p-3 text-xs text-white focus:outline-none focus:border-[#00BCD4]"
             />
             <button
               type="button"
@@ -1793,7 +1920,7 @@ export const LiveMoreControlsSheet: React.FC<LiveMoreControlsSheetProps> = ({
                   setSaving(false);
                 }
               }}
-              className="w-full min-h-[44px] rounded-xl bg-slate-900 text-white text-xs font-bold disabled:opacity-50"
+              className="w-full min-h-[44px] rounded-xl bg-[#E91E63] text-white text-xs font-bold disabled:opacity-50"
             >
               {saving ? 'Enviando...' : 'Enviar reporte'}
             </button>

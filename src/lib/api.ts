@@ -16,6 +16,7 @@ import type {
   LiveSessionSummary,
   LiveSettings,
   LiveStreamItem,
+  LiveStudioIngestCredentials,
   NotificationItem,
   PlatformCertificatesSummary,
   PresenceStatus,
@@ -61,7 +62,12 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error((data as { error?: string }).error || 'Error de conexión con el servidor.');
+    const parsed = data as { error?: string; code?: string };
+    const err = new Error(parsed.error || 'Error de conexión con el servidor.') as Error & {
+      code?: string;
+    };
+    if (parsed.code) err.code = parsed.code;
+    throw err;
   }
   return data as T;
 }
@@ -178,6 +184,7 @@ export const api = {
       isFollowing: boolean;
       videos: VideoItem[];
       likedVideos: VideoItem[];
+      savedVideos: VideoItem[];
       downloadedVideos: VideoItem[];
     }>(`/api/users/${encodeURIComponent(handle)}`),
 
@@ -228,16 +235,28 @@ export const api = {
     ),
 
   toggleLike: (videoId: string) =>
-    request<{ isLiked: boolean; likesCount: number; creatorLikesReceivedCount?: number }>(
-      `/api/videos/${encodeURIComponent(videoId)}/like`,
-      { method: 'POST' }
-    ),
+    request<{
+      isLiked: boolean;
+      likesCount: number;
+      creatorLikesReceivedCount?: number;
+      engagementScore: number;
+      distributionStage: VideoDistributionStage;
+    }>(`/api/videos/${encodeURIComponent(videoId)}/like`, { method: 'POST' }),
 
   toggleSave: (videoId: string) =>
-    request<{ isSaved: boolean; savesCount: number }>(
-      `/api/videos/${encodeURIComponent(videoId)}/save`,
-      { method: 'POST' }
-    ),
+    request<{
+      isSaved: boolean;
+      savesCount: number;
+      engagementScore: number;
+      distributionStage: VideoDistributionStage;
+    }>(`/api/videos/${encodeURIComponent(videoId)}/save`, { method: 'POST' }),
+
+  shareVideo: (videoId: string) =>
+    request<{
+      sharesCount: number;
+      engagementScore: number;
+      distributionStage: VideoDistributionStage;
+    }>(`/api/videos/${encodeURIComponent(videoId)}/share`, { method: 'POST' }),
 
   getComments: (videoId: string) =>
     request<{ comments: CommentItem[] }>(`/api/videos/${encodeURIComponent(videoId)}/comments`),
@@ -256,6 +275,8 @@ export const api = {
       viewsCount: number;
       replaysCount: number;
       savesCount: number;
+      sharesCount: number;
+      engagementScore: number;
       distributionStage: VideoDistributionStage;
     }>(`/api/videos/${encodeURIComponent(videoId)}/view`, {
       method: 'POST',
@@ -308,11 +329,35 @@ export const api = {
       followingUsers?: LiveBattleCandidate[];
     }>(`/api/live/battle-users?q=${encodeURIComponent(query)}`),
 
-  startLive: (title: string, category: string, settings?: Partial<LiveSettings>) =>
+  startLive: (
+    title: string,
+    category: string,
+    settings?: Partial<LiveSettings> & { gameCategory?: string | null; liveTitle?: string }
+  ) =>
     request<{ stream: LiveStreamItem }>('/api/live/start', {
       method: 'POST',
-      body: JSON.stringify({ title, category, ...settings }),
+      body: JSON.stringify({
+        title,
+        liveTitle: settings?.liveTitle ?? title,
+        category,
+        ...(settings?.gameCategory ? { gameCategory: settings.gameCategory } : {}),
+        ...settings,
+      }),
     }),
+
+  getOrCreateStudioKeys: (regenerate = false) =>
+    request<{ credentials: LiveStudioIngestCredentials }>('/api/live/studio/keys', {
+      method: 'POST',
+      body: JSON.stringify({ regenerate }),
+    }),
+
+  getStudioStatus: () =>
+    request<{
+      status: 'waiting' | 'active';
+      activeStreamId?: string | null;
+      playbackUrl?: string | null;
+      updatedAt?: string | null;
+    }>('/api/live/studio/status'),
 
   updateLiveBattle: (streamId: string, opponentId: string | null) =>
     request<{ ok: boolean; stream: LiveStreamItem | null }>(

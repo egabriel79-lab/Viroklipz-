@@ -338,6 +338,8 @@ export default function App() {
             typeof data.type === 'string' &&
             (data.type.startsWith('rtc:') ||
               data.type.startsWith('live:') ||
+              data.type.startsWith('user:') ||
+              data.type === 'studio:status' ||
               data.type === 'community:message' ||
               data.type === 'dm:message' ||
               data.type === 'support:updated')

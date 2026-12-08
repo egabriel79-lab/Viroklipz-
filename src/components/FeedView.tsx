@@ -4,9 +4,11 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Download,
   Eye,
   Film,
   Heart,
+  Link2,
   MessageCircle,
   Music,
   Play,
@@ -17,11 +19,14 @@ import {
   User,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { computeVideoEngagementScore, resolveVideoDownloadUrl } from '../lib/videoDistribution';
 import type { LiveChatMessage, LiveStreamItem, UserPublic, VideoItem } from '../types';
 import { CommentsPanel } from './CommentsPanel';
 import { LiveBroadcastStage, type WsSignalEvent } from './LiveBroadcastStage';
+import { LiveViewerScreen } from './LiveViewerScreen';
 import { VerifiedBadge } from './VerifiedBadge';
 
 interface FeedViewProps {
@@ -90,6 +95,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const [liveChatDraft, setLiveChatDraft] = useState('');
   const [enteredStreamIds, setEnteredStreamIds] = useState<Set<string>>(() => new Set());
   const [liveFollowingMap, setLiveFollowingMap] = useState<Record<string, boolean>>({});
+  const [shareMenuVideo, setShareMenuVideo] = useState<VideoItem | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const touchStartY = useRef<number | null>(null);
@@ -142,7 +148,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
     return () => {
       active = false;
     };
-  }, [activeTab, refreshSignal, initialVideoId]);
+  }, [activeTab, refreshSignal, initialVideoId, currentUser?.id]);
 
   const safeIndex = Math.min(currentIndex, Math.max(0, feedItems.length - 1));
   const currentItem = feedItems[safeIndex] || null;
@@ -171,12 +177,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
   useEffect(() => {
     const vid = currentVideo?.id;
     if (!vid || activeTab === 'en-vivo' || paused) return;
-    if (recordedViewIdsRef.current.has(vid)) return;
+    const isRewatch = recordedViewIdsRef.current.has(vid);
 
     const timer = window.setTimeout(() => {
       recordedViewIdsRef.current.add(vid);
       api
-        .recordVideoView(vid, false)
+        .recordVideoView(vid, isRewatch)
         .then((res) => {
           setVideos((prev) =>
             prev.map((v) =>
@@ -185,6 +191,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     ...v,
                     viewsCount: res.viewsCount,
                     replaysCount: res.replaysCount,
+                    sharesCount: res.sharesCount,
+                    engagementScore: res.engagementScore,
                     distributionStage: res.distributionStage,
                   }
                 : v
@@ -219,6 +227,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     ...v,
                     viewsCount: res.viewsCount,
                     replaysCount: res.replaysCount,
+                    sharesCount: res.sharesCount,
+                    engagementScore: res.engagementScore,
                     distributionStage: res.distributionStage,
                   }
                 : v
@@ -278,7 +288,21 @@ export const FeedView: React.FC<FeedViewProps> = ({
       setVideos((prev) =>
         prev.map((v) =>
           v.id === currentVideo.id
-            ? { ...v, isLiked: res.isLiked, likesCount: res.likesCount }
+            ? {
+                ...v,
+                isLiked: res.isLiked,
+                likesCount: res.likesCount,
+                engagementScore:
+                  typeof res.engagementScore === 'number'
+                    ? res.engagementScore
+                    : computeVideoEngagementScore({
+                        likes: res.likesCount,
+                        saves: v.savesCount ?? 0,
+                        shares: (v.sharesCount ?? 0) + (v.downloadsCount ?? 0),
+                        replays: v.replaysCount ?? 0,
+                      }),
+                distributionStage: res.distributionStage ?? v.distributionStage,
+              }
             : v
         )
       );
@@ -300,17 +324,68 @@ export const FeedView: React.FC<FeedViewProps> = ({
       return;
     }
     if (!currentVideo) return;
+    const vid = currentVideo.id;
+    const prevSaved = Boolean(currentVideo.isSaved);
+    const prevSavesCount = currentVideo.savesCount ?? 0;
+    const optimisticSaved = !prevSaved;
+    const optimisticSavesCount = Math.max(0, prevSavesCount + (optimisticSaved ? 1 : -1));
+
+    // Cambio visual inmediato en el marcador (Magenta relleno cuando está guardado)
+    setVideos((prev) =>
+      prev.map((v) =>
+        v.id === vid
+          ? {
+              ...v,
+              isSaved: optimisticSaved,
+              savesCount: optimisticSavesCount,
+              engagementScore: computeVideoEngagementScore({
+                likes: v.likesCount,
+                saves: optimisticSavesCount,
+                shares: (v.sharesCount ?? 0) + (v.downloadsCount ?? 0),
+                replays: v.replaysCount ?? 0,
+              }),
+            }
+          : v
+      )
+    );
+
     try {
-      const res = await api.toggleSave(currentVideo.id);
+      const res = await api.toggleSave(vid);
       setVideos((prev) =>
         prev.map((v) =>
-          v.id === currentVideo.id
-            ? { ...v, isSaved: res.isSaved, savesCount: res.savesCount }
+          v.id === vid
+            ? {
+                ...v,
+                isSaved: res.isSaved,
+                savesCount: res.savesCount,
+                engagementScore:
+                  typeof res.engagementScore === 'number'
+                    ? res.engagementScore
+                    : computeVideoEngagementScore({
+                        likes: v.likesCount,
+                        saves: res.savesCount,
+                        shares: (v.sharesCount ?? 0) + (v.downloadsCount ?? 0),
+                        replays: v.replaysCount ?? 0,
+                      }),
+                distributionStage: res.distributionStage ?? v.distributionStage,
+              }
             : v
         )
       );
-      onNotifyToast(res.isSaved ? 'Video guardado.' : 'Video quitado de guardados.');
+      onNotifyToast(res.isSaved ? 'Video guardado en tus favoritos.' : 'Video quitado de guardados.');
     } catch {
+      // Revertir si falla la red
+      setVideos((prev) =>
+        prev.map((v) =>
+          v.id === vid
+            ? {
+                ...v,
+                isSaved: prevSaved,
+                savesCount: prevSavesCount,
+              }
+            : v
+        )
+      );
       onNotifyToast('No se pudo guardar el video.');
     }
   };
@@ -346,35 +421,97 @@ export const FeedView: React.FC<FeedViewProps> = ({
     }
   };
 
-  const handleDownload = async (video: VideoItem) => {
-    const url = `/api/videos/${encodeURIComponent(video.id)}/download`;
-    const fileName = `viroklipz-${video.id.slice(0, 8)}.mp4`;
+  const handleShareLink = async (video: VideoItem) => {
+    const shareUrl = `${window.location.origin}/?video=${encodeURIComponent(video.id)}`;
     try {
-      const response = await fetch(url, { credentials: 'include' });
-      if (!response.ok) throw new Error('download failed');
-      const blob = await response.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+      if (navigator.share) {
+        await navigator.share({
+          title: `ViroKlipz · @${video.creator.handle}`,
+          text: video.caption || 'Mira este clip en ViroKlipz',
+          url: shareUrl,
+        });
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        onNotifyToast('Enlace del clip copiado para compartir.');
+      } else {
+        onNotifyToast('Clip listo para compartir.');
+      }
     } catch {
+      // User may cancel native share sheet; still try clipboard fallback if no native share
+      if (!navigator.share && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(shareUrl).catch(() => {});
+      }
+    }
+
+    try {
+      const res = await api.shareVideo(video.id);
+      setVideos((prev) =>
+        prev.map((v) =>
+          v.id === video.id
+            ? {
+                ...v,
+                sharesCount: res.sharesCount,
+                engagementScore: res.engagementScore,
+                distributionStage: res.distributionStage,
+              }
+            : v
+        )
+      );
+    } catch {
+      // ignore network error on share counter
+    }
+    setShareMenuVideo(null);
+  };
+
+  const handleDownload = async (video: VideoItem) => {
+    const target = resolveVideoDownloadUrl(video);
+    const triggerAnchorDownload = (href: string, filename: string) => {
       const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
+      link.href = href;
+      link.download = filename;
+      link.rel = 'noopener noreferrer';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+    };
+
+    if (target.isMuxStatic) {
+      // URL directa de Static Renditions en Mux: https://stream.mux.com/{PLAYBACK_ID}/high.mp4
+      triggerAnchorDownload(target.url, target.filename);
+      fetch(`/api/videos/${encodeURIComponent(video.id)}/download?recordOnly=1`, {
+        credentials: 'include',
+      }).catch(() => {});
+    } else {
+      try {
+        const response = await fetch(target.url, { credentials: 'include' });
+        if (!response.ok) throw new Error('download failed');
+        const blob = await response.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        triggerAnchorDownload(blobUrl, target.filename);
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+      } catch {
+        triggerAnchorDownload(target.url, target.filename);
+      }
     }
+
     setVideos((prev) =>
       prev.map((v) =>
-        v.id === video.id ? { ...v, downloadsCount: (v.downloadsCount ?? 0) + 1 } : v
+        v.id === video.id
+          ? {
+              ...v,
+              downloadsCount: (v.downloadsCount ?? 0) + 1,
+              engagementScore: computeVideoEngagementScore({
+                likes: v.likesCount,
+                saves: v.savesCount ?? 0,
+                shares: (v.sharesCount ?? 0) + (v.downloadsCount ?? 0) + 1,
+                replays: v.replaysCount ?? 0,
+              }),
+            }
+          : v
       )
     );
-    onNotifyToast('Video exportado a tu galería y descargas.');
+    setShareMenuVideo(null);
+    onNotifyToast('Descargando video en tu dispositivo...');
   };
 
   const handleCommentAdded = (videoId: string, newCount: number) => {
@@ -386,9 +523,16 @@ export const FeedView: React.FC<FeedViewProps> = ({
   const activeStream =
     liveStreams.find((s) => s.id === selectedStreamId) || liveStreams[0] || null;
 
+  const activeStreamIsHost = Boolean(
+    activeStream && currentUser?.id && currentUser.id === activeStream.creatorId
+  );
+
+  const paraTiIsHost = Boolean(
+    currentParaTiLive && currentUser?.id && currentUser.id === currentParaTiLive.creatorId
+  );
+
   const hasEnteredActiveStream = Boolean(
-    activeStream &&
-      (currentUser?.id === activeStream.creatorId || enteredStreamIds.has(activeStream.id))
+    activeStream && (activeStreamIsHost || enteredStreamIds.has(activeStream.id))
   );
 
   useEffect(() => {
@@ -562,7 +706,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           : 'bg-[#15182C] text-[#A8AAC0] hover:text-[#FFEFF2]'
                       }`}
                     >
-                      @{s.creator.handle} · {s.title}
+                      @{s.creator.handle}
+                      {s.title ? ` · ${s.title}` : ''}
                     </button>
                   ))}
                 </div>
@@ -572,16 +717,16 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 /* Screen 1: Full-Screen Live Preview ("Pulsa para ver el LIVE") */
                 <div className="flex-1 min-h-0 flex flex-col w-full h-full">
                   <LiveBroadcastStage
+                    key={`live-preview-${activeStream.id}`}
                     stream={activeStream}
                     currentUser={currentUser}
-                    isBroadcaster={currentUser?.id === activeStream.creatorId}
+                    isBroadcaster={false}
                     viewerCount={liveViewerCount}
-                    initialMediaStream={activeBroadcastStream}
+                    initialMediaStream={null}
                     initialFacingMode={activeBroadcastFacingMode}
                     sendWs={sendWs}
                     subscribeWs={subscribeWs}
                     onEndLiveStream={onEndLiveStream}
-                    onStreamStopped={onBroadcastStreamStopped}
                     topTabs={inScreenTabs}
                     previewMode
                     onEnterLive={() =>
@@ -590,22 +735,57 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     onNotifyToast={onNotifyToast}
                   />
                 </div>
+              ) : activeStream && activeStreamIsHost ? (
+                /* Screen 2A: Host Live Room (LiveHostScreen - camera & host tools only for owner) */
+                <div className="flex-1 min-h-0 flex flex-col w-full h-full">
+                  <LiveBroadcastStage
+                    key={`live-room-${activeStream.id}-host`}
+                    stream={activeStream}
+                    currentUser={currentUser}
+                    isBroadcaster={true}
+                    viewerCount={liveViewerCount}
+                    initialMediaStream={activeBroadcastStream}
+                    initialFacingMode={activeBroadcastFacingMode}
+                    sendWs={sendWs}
+                    subscribeWs={subscribeWs}
+                    onEndLiveStream={onEndLiveStream}
+                    onStreamStopped={onBroadcastStreamStopped}
+                    previewMode={false}
+                    chatMessages={liveChatMessages}
+                    onSendLiveChat={onSendLiveChat}
+                    isFollowingCreator={Boolean(liveFollowingMap[activeStream.creatorId])}
+                    onToggleFollowCreator={() =>
+                      handleToggleFollowLiveCreator(
+                        activeStream.creatorId,
+                        activeStream.creator.handle
+                      )
+                    }
+                    onOpenProfile={onOpenProfile}
+                    onRequireAuth={onRequireAuth}
+                    onNotifyToast={onNotifyToast}
+                    onSyncCurrentUser={onSyncCurrentUser}
+                    onBattleUpdated={onBattleUpdated}
+                    onExitLive={() => {
+                      setEnteredStreamIds((prev) => {
+                        const next = new Set(prev);
+                        next.delete(activeStream.id);
+                        return next;
+                      });
+                      onTabChange('para-ti');
+                    }}
+                  />
+                </div>
               ) : (
-                /* Screen 2: Full-Screen Professional Live Room */
+                /* Screen 2B: Dedicated Viewer Live Room (LiveViewerScreen - zero camera access) */
                 activeStream && (
                   <div className="flex-1 min-h-0 flex flex-col w-full h-full">
-                    <LiveBroadcastStage
+                    <LiveViewerScreen
+                      key={`live-room-${activeStream.id}-viewer`}
                       stream={activeStream}
                       currentUser={currentUser}
-                      isBroadcaster={currentUser?.id === activeStream.creatorId}
                       viewerCount={liveViewerCount}
-                      initialMediaStream={activeBroadcastStream}
-                      initialFacingMode={activeBroadcastFacingMode}
                       sendWs={sendWs}
                       subscribeWs={subscribeWs}
-                      onEndLiveStream={onEndLiveStream}
-                      onStreamStopped={onBroadcastStreamStopped}
-                      previewMode={false}
                       chatMessages={liveChatMessages}
                       onSendLiveChat={onSendLiveChat}
                       isFollowingCreator={Boolean(liveFollowingMap[activeStream.creatorId])}
@@ -627,6 +807,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           return next;
                         });
                         onTabChange('para-ti');
+                      }}
+                      onRedirectToHost={() => {
+                        onSelectStream(activeStream.id);
+                        onTabChange('en-vivo');
                       }}
                     />
                   </div>
@@ -675,20 +859,22 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 /* Active Live Broadcast Preview inside Para ti ("Pulsa para ver el LIVE") */
                 <div className="absolute inset-0 flex flex-col">
                   <LiveBroadcastStage
+                    key={`parati-preview-${currentParaTiLive.id}-${paraTiIsHost ? 'host' : 'viewer'}`}
                     stream={currentParaTiLive}
                     currentUser={currentUser}
-                    isBroadcaster={currentUser?.id === currentParaTiLive.creatorId}
+                    isBroadcaster={paraTiIsHost}
                     viewerCount={liveViewerCount}
-                    initialMediaStream={activeBroadcastStream}
+                    initialMediaStream={paraTiIsHost ? activeBroadcastStream : null}
                     initialFacingMode={activeBroadcastFacingMode}
                     sendWs={sendWs}
                     subscribeWs={subscribeWs}
                     onEndLiveStream={onEndLiveStream}
-                    onStreamStopped={onBroadcastStreamStopped}
                     topTabs={inScreenTabs}
                     previewMode
                     onEnterLive={() => {
-                      setEnteredStreamIds((prev) => new Set(prev).add(currentParaTiLive.id));
+                      if (!paraTiIsHost) {
+                        setEnteredStreamIds((prev) => new Set(prev).add(currentParaTiLive.id));
+                      }
                       onSelectStream(currentParaTiLive.id);
                       onTabChange('en-vivo');
                     }}
@@ -793,6 +979,15 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       <div className="flex flex-col items-center gap-0.5">
                         <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#15182C]/80 border border-white/15 flex items-center justify-center text-[#A8AAC0]">
                           <Share2 className="w-4 h-4" aria-hidden="true" />
+                        </span>
+                        <span className="font-mono text-[11px] font-semibold text-[#A8AAC0] tabular-nums leading-none">
+                          0
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col items-center gap-0.5">
+                        <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#15182C]/80 border border-white/15 flex items-center justify-center text-[#A8AAC0]">
+                          <Download className="w-4 h-4" aria-hidden="true" />
                         </span>
                         <span className="font-mono text-[11px] font-semibold text-[#A8AAC0] tabular-nums leading-none">
                           0
@@ -977,11 +1172,11 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         <button
                           type="button"
                           onClick={handleToggleSave}
-                          aria-label="Guardar video"
-                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full border backdrop-blur-sm flex items-center justify-center transition-transform active:scale-90 ${
+                          aria-label={currentVideo.isSaved ? 'Quitar de guardados' : 'Guardar video'}
+                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full border backdrop-blur-sm flex items-center justify-center transition-all active:scale-90 ${
                             currentVideo.isSaved
-                              ? 'bg-[#00F0B5] border-[#00F0B5] text-[#005A41]'
-                              : 'bg-[#070916]/60 border-white/15 text-[#FFEFF2]'
+                              ? 'bg-[#FF2E93] border-[#FF2E93] text-white shadow-[0_0_12px_rgba(255,46,147,0.5)]'
+                              : 'bg-[#070916]/60 border-white/15 text-white hover:border-[#00F0B5]'
                           }`}
                         >
                           <Bookmark
@@ -997,12 +1192,27 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       <div className="flex flex-col items-center gap-0.5">
                         <button
                           type="button"
-                          onClick={() => handleDownload(currentVideo)}
-                          aria-label="Exportar video a la galería"
-                          title="Exportar video a la galería"
+                          onClick={() => setShareMenuVideo(currentVideo)}
+                          aria-label="Compartir video"
+                          title="Compartir video"
                           className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#070916]/60 border border-white/15 backdrop-blur-sm text-[#FFEFF2] flex items-center justify-center hover:bg-[#1A1E34] transition-transform active:scale-90"
                         >
                           <Share2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                        <span className="font-mono text-[11px] font-semibold text-[#FFEFF2] tabular-nums leading-none">
+                          {currentVideo.sharesCount ?? 0}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleDownload(currentVideo)}
+                          aria-label="Descargar video"
+                          title="Descargar video"
+                          className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#070916]/60 border border-white/15 backdrop-blur-sm text-[#FFEFF2] flex items-center justify-center hover:border-[#00F0B5] hover:text-[#00F0B5] transition-all active:scale-90"
+                        >
+                          <Download className="w-4 h-4" aria-hidden="true" />
                         </button>
                         <span className="font-mono text-[11px] font-semibold text-[#FFEFF2] tabular-nums leading-none">
                           {currentVideo.downloadsCount ?? 0}
@@ -1017,6 +1227,48 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       </div>
                     </aside>
                   </div>
+
+                  {shareMenuVideo && shareMenuVideo.id === currentVideo.id && (
+                    <div
+                      className="absolute inset-0 z-30 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-3"
+                      onClick={() => setShareMenuVideo(null)}
+                    >
+                      <div
+                        className="w-full max-w-xs rounded-2xl bg-[#111528] border border-white/15 p-4 flex flex-col gap-3 shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm font-bold text-[#FFEFF2]">Compartir clip</span>
+                          <button
+                            type="button"
+                            onClick={() => setShareMenuVideo(null)}
+                            aria-label="Cerrar menú compartir"
+                            className="w-7 h-7 rounded-full bg-white/10 text-[#FFEFF2] flex items-center justify-center"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleShareLink(shareMenuVideo)}
+                          className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#00F0B5] text-[#04271D] text-xs font-extrabold flex items-center justify-center gap-2 hover:brightness-110 transition-all"
+                        >
+                          <Link2 className="w-4 h-4" aria-hidden="true" />
+                          <span>Compartir enlace (+4 pts)</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDownload(shareMenuVideo)}
+                          className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#1A1E34] border border-white/15 text-[#FFEFF2] text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#252A47] transition-colors"
+                        >
+                          <Download className="w-4 h-4 text-[#00F0B5]" aria-hidden="true" />
+                          <span>Exportar a tu galería</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </div>

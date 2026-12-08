@@ -120,6 +120,7 @@ export interface WsSignalEvent {
   donors?: LiveRoomSupporter[];
   favorites?: LiveRoomSupporter[];
   title?: string;
+  liveTitle?: string;
   welcomeBanner?: string;
   audience?: LiveAudience;
   resolution?: LiveResolution;
@@ -182,6 +183,8 @@ export interface WsSignalEvent {
   currentCoins?: number;
   handle?: string;
   displayName?: string;
+  status?: string;
+  playbackUrl?: string | null;
 }
 
 interface LiveBroadcastStageProps {
@@ -230,10 +233,16 @@ function formatCompact(n: number): string {
   return String(n);
 }
 
+function normalizeLiveTitle(raw?: string | null): string {
+  const t = (raw ?? '').trim();
+  if (!t || t === 'Charlando en vivo con la comunidad') return '';
+  return t.slice(0, 60);
+}
+
 export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
   stream,
   currentUser,
-  isBroadcaster,
+  isBroadcaster: isBroadcasterProp,
   viewerCount,
   initialMediaStream,
   initialFacingMode,
@@ -255,6 +264,11 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
   onBattleUpdated,
   onSyncCurrentUser,
 }) => {
+  // Strict verification: only the stream owner can ever enter Host mode or trigger camera capture
+  const isBroadcaster = Boolean(
+    isBroadcasterProp && currentUser?.id && currentUser.id === stream.creatorId
+  );
+
   // Broadcaster state
   const [facingMode, setFacingMode] = useState<'user' | 'environment'>(initialFacingMode);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -267,6 +281,7 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
   const [fallbackActive, setFallbackActive] = useState(false);
 
   // Broadcaster UI sheets & studio controls
+  const [showHostWelcomeHint, setShowHostWelcomeHint] = useState(true);
   const [hostChatOpen, setHostChatOpen] = useState(false);
   const [hostSheet, setHostSheet] = useState<'none' | 'interact' | 'share' | 'effects' | 'more'>('none');
   const [hostGuestsOpen, setHostGuestsOpen] = useState(false);
@@ -282,7 +297,12 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
   const [musicVolume, setMusicVolume] = useState(0.5);
   const [voiceEffect, setVoiceEffect] = useState<LiveVoiceEffectId>('none');
   const [noiseReduction, setNoiseReduction] = useState(false);
-  const [streamTitle, setStreamTitle] = useState(stream.title);
+  const [streamTitle, setStreamTitle] = useState(() =>
+    normalizeLiveTitle(stream.liveTitle ?? stream.title)
+  );
+  const [titleDialogOpen, setTitleDialogOpen] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [savingTitle, setSavingTitle] = useState(false);
   const [streamResolution, setStreamResolution] = useState<LiveResolution>(
     stream.resolution || '720'
   );
@@ -373,7 +393,6 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
   const [guestSheetOpen, setGuestSheetOpen] = useState(false);
   const [cryptoRechargeOpen, setCryptoRechargeOpen] = useState(false);
   const [cryptoRechargePackId, setCryptoRechargePackId] = useState<string>('pack_welcome');
-  const [shareCount, setShareCount] = useState<number>(3);
   const [memberJoinNotice, setMemberJoinNotice] = useState<string | null>(null);
   const [activeGift, setActiveGift] = useState<LiveGiftEvent | null>(null);
   const [highValueGift, setHighValueGift] = useState<{
@@ -433,6 +452,13 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
   useEffect(() => {
     setLiveLikesCount(stream.likesCount ?? 0);
   }, [stream.id, stream.likesCount]);
+
+  useEffect(() => {
+    if (!isBroadcaster || previewMode) return;
+    setShowHostWelcomeHint(true);
+    const timer = window.setTimeout(() => setShowHostWelcomeHint(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [isBroadcaster, previewMode, stream.id]);
 
   useEffect(() => {
     if (chatScrollRef.current) {
@@ -527,7 +553,7 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
     [replaceTracksInPeers, sendWs, stream.id, stream.resolution]
   );
 
-  // Broadcaster camera bootstrap
+  // Broadcaster camera bootstrap (NEVER runs for viewers, and never triggers getUserMedia in preview)
   useEffect(() => {
     if (!isBroadcaster) return;
 
@@ -543,7 +569,9 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
       setCamEnabled(true);
       setMicEnabled(initialMediaStream.getAudioTracks().length > 0);
       attachStreamToVideo(localVideoRef.current, initialMediaStream, true);
-      setupBroadcastAudioPipeline(initialMediaStream, voiceEffect);
+      if (!previewMode) {
+        setupBroadcastAudioPipeline(initialMediaStream, voiceEffect);
+      }
 
       const vTrack = initialMediaStream.getVideoTracks()[0];
       if (vTrack) {
@@ -559,8 +587,12 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
           onNotifyToast?.('La captura de pantalla finalizó.');
         };
       }
-    } else {
+    } else if (!previewMode) {
       startOrSwitchCamera(facingMode);
+    }
+
+    if (previewMode) {
+      return;
     }
 
     return () => {
@@ -571,7 +603,7 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
       stopLocalMedia();
       onStreamStopped?.();
     };
-  }, [isBroadcaster, stream.id]);
+  }, [isBroadcaster, previewMode, stream.id]);
 
   useEffect(() => {
     if (isBroadcaster && localStreamRef.current && localVideoRef.current) {
@@ -636,6 +668,17 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
       t.enabled = next;
     });
     setMicEnabled(next);
+  };
+
+  const handleToggleCam = () => {
+    const next = !camEnabled;
+    const media = localStreamRef.current;
+    if (media) {
+      media.getVideoTracks().forEach((t) => {
+        t.enabled = next;
+      });
+    }
+    setCamEnabled(next);
   };
 
   const handleTogglePause = () => {
@@ -867,7 +910,7 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
     setCreatorLiveGiftsCount(stream.creator.liveGiftsCount ?? 0);
     setAudienceFavoritesEnabled(Boolean(stream.audienceFavorites));
     setVipDonorAlertEnabled(Boolean(stream.vipDonorAlert));
-    setStreamTitle(stream.title);
+    setStreamTitle(normalizeLiveTitle(stream.liveTitle ?? stream.title));
     setStreamResolution(stream.resolution || '720');
     setWelcomeBanner(stream.welcomeBanner || '');
     setCommentsDisabled(Boolean(stream.commentsDisabled));
@@ -889,6 +932,7 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
   }, [
     stream.id,
     stream.title,
+    stream.liveTitle,
     stream.resolution,
     stream.welcomeBanner,
     stream.commentsDisabled,
@@ -1039,8 +1083,10 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
       };
 
       const applyRoomSettingsFromMsg = () => {
-        if (typeof msg.title === 'string' && msg.title.trim()) {
-          setStreamTitle(msg.title);
+        if (typeof msg.liveTitle === 'string') {
+          setStreamTitle(normalizeLiveTitle(msg.liveTitle));
+        } else if (typeof msg.title === 'string') {
+          setStreamTitle(normalizeLiveTitle(msg.title));
         }
         if (msg.resolution) {
           setStreamResolution(msg.resolution);
@@ -1255,8 +1301,10 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
       } else if (msg.type === 'live:gift-error' && typeof msg.error === 'string') {
         onNotifyToast?.(msg.error);
         setGiftPickerOpen(false);
-        setCryptoRechargePackId('pack_welcome');
-        setCryptoRechargeOpen(true);
+        if (typeof msg.requiredCoins === 'number') {
+          setCryptoRechargePackId('pack_welcome');
+          setCryptoRechargeOpen(true);
+        }
       } else if (msg.type === 'live:battle-state' || msg.type === 'live:battle-updated') {
         if (msg.battleState !== undefined) {
           setBattleState(msg.battleState ?? null);
@@ -1509,6 +1557,11 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
       onRequireAuth?.();
       return;
     }
+    const targetId = gift.targetCreatorId || stream.creatorId;
+    if (currentUser.id === targetId) {
+      onNotifyToast?.('No puedes enviarte regalos a ti mismo.');
+      return;
+    }
     sendWs({
       type: 'live:gift',
       streamId: stream.id,
@@ -1637,6 +1690,30 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
       );
     } catch {
       onNotifyToast?.('No se pudo actualizar la invitación conjunta.');
+    }
+  };
+
+  const handleOpenTitleDialog = () => {
+    setTitleDraft(streamTitle);
+    setTitleDialogOpen(true);
+  };
+
+  const handleSaveLiveTitle = async () => {
+    if (savingTitle) return;
+    const nextTitle = titleDraft.trim().slice(0, 60);
+    setSavingTitle(true);
+    try {
+      const res = await api.updateLiveRoomSettings(stream.id, { title: nextTitle });
+      setStreamTitle(nextTitle);
+      if (res.stream && onBattleUpdated) {
+        onBattleUpdated(res.stream);
+      }
+      setTitleDialogOpen(false);
+      onNotifyToast?.(nextTitle ? 'Título del LIVE guardado.' : 'Título del LIVE eliminado.');
+    } catch {
+      onNotifyToast?.('No se pudo guardar el título del LIVE.');
+    } finally {
+      setSavingTitle(false);
     }
   };
 
@@ -1895,7 +1972,8 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
     if (chatMessages.length === 0 && !isHostView) {
       return (
         <div className="w-fit max-w-[85%] px-3 py-1.5 rounded-full bg-[#121212]/60 backdrop-blur-md border border-white/10 text-xs text-white/85">
-          Bienvenido al LIVE de @{stream.creator.handle}. {stream.title}
+          Bienvenido al LIVE de @{stream.creator.handle}
+          {streamTitle ? ` · ${streamTitle}` : ''}
         </div>
       );
     }
@@ -2007,6 +2085,41 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
   const creatorXpRemaining = Math.max(0, safeNextLevelXp - creatorCurrentXp);
 
   const renderCreatorProgressPills = (isHostView: boolean) => {
+    if (isHostView) {
+      return (
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => showLeaderboardModal('creators')}
+            aria-label={
+              creatorDailyRank !== null
+                ? `Clasificación diaria #${creatorDailyRank}`
+                : 'Clasificación diaria'
+            }
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#121212]/60 backdrop-blur-xl border border-white/15 text-[11px] font-bold text-white tabular-nums hover:border-[#00BCD4]/60 transition-colors"
+          >
+            <Trophy
+              className={`w-3.5 h-3.5 ${
+                creatorDailyRank !== null ? 'text-[#00BCD4]' : 'text-white'
+              }`}
+              aria-hidden="true"
+            />
+            <span>{creatorDailyRank !== null ? `#${creatorDailyRank}` : '#—'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLevelSheetOpen(true)}
+            aria-label={`Nivel de creador ${creatorLevel}`}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#121212]/60 backdrop-blur-xl border border-white/15 text-[11px] font-bold text-white tabular-nums hover:border-[#E91E63]/60 transition-colors"
+          >
+            <Gem className="w-3.5 h-3.5 text-[#E91E63]" aria-hidden="true" />
+            <span>Nv.{creatorLevel}</span>
+          </button>
+        </div>
+      );
+    }
+
     const ringRadius = 6;
     const ringCircumference = 2 * Math.PI * ringRadius;
     const ringDashOffset =
@@ -2083,12 +2196,16 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
         <button
           type="button"
           onClick={() =>
-            onNotifyToast?.(`${welcomeBanner || streamTitle} · ${stream.category}`)
+            onNotifyToast?.(
+              [welcomeBanner.trim(), streamTitle.trim(), stream.category]
+                .filter(Boolean)
+                .join(' · ')
+            )
           }
           className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/40 backdrop-blur-sm border border-white/10 text-[11px] font-medium text-white whitespace-nowrap shrink-0"
         >
           <Sparkles className="w-3 h-3 text-[#00F0B5]" aria-hidden="true" />
-          <span>{isHostView ? stream.category : `${stream.category} · ${stream.resolution || '720'}p`}</span>
+          <span>{`${stream.category} · ${stream.resolution || '720'}p`}</span>
         </button>
       </div>
     );
@@ -2285,13 +2402,10 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
         </div>
       )}
 
-      {showAboutMe && (
+      {showAboutMe && welcomeBanner.trim() && (
         <div className="w-fit max-w-[92%] px-3 py-1.5 rounded-xl bg-black/50 backdrop-blur-md border border-white/10 text-[11px] text-white/95 inline-flex items-center gap-1.5">
           <Megaphone className="w-3.5 h-3.5 text-[#00F0B5] shrink-0" aria-hidden="true" />
-          <span className="truncate font-semibold">{streamTitle || stream.title}</span>
-          {welcomeBanner.trim() && (
-            <span className="text-white/75 truncate">· {welcomeBanner.trim()}</span>
-          )}
+          <span className="truncate font-semibold">{welcomeBanner.trim()}</span>
         </div>
       )}
 
@@ -2472,9 +2586,11 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
       <>
         <video
           ref={remoteVideoRef}
+          src={!hasRemoteVideo && stream.playbackUrl ? stream.playbackUrl : undefined}
           autoPlay
           playsInline
           muted={muted}
+          onCanPlay={() => setHasRemoteVideo(true)}
           style={combinedFilter ? { filter: combinedFilter } : undefined}
           className={`w-full h-full object-cover ${
             hasRemoteVideo ? 'opacity-100' : 'opacity-0 pointer-events-none'
@@ -2582,8 +2698,13 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
             </div>
 
             <p className="text-xs sm:text-sm text-white/90 truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              {stream.welcomeBanner?.trim() || stream.title} · {stream.category} ·{' '}
-              {stream.resolution || '720'}p
+              {[
+                stream.welcomeBanner?.trim() || streamTitle.trim(),
+                stream.category,
+                `${stream.resolution || '720'}p`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
           </div>
         </div>
@@ -2668,17 +2789,17 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
         <div className="absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-black/75 via-black/30 to-transparent pointer-events-none" />
         <div className="absolute inset-x-0 bottom-0 h-80 bg-gradient-to-t from-black/95 via-black/60 to-transparent pointer-events-none" />
 
-        {/* TOP HOST HEADER + MILESTONE PILLS (Screenshots 2 & 3) */}
-        <div className="relative z-20 flex flex-col gap-2 shrink-0">
+        {/* TOP HOST HEADER (Minimalist Dark Glassmorphism) */}
+        <div className="relative z-20 flex flex-col gap-1.5 shrink-0">
           <div className="flex items-center justify-between gap-2">
-            {/* Host Creator Capsule */}
-            <div className="inline-flex items-center gap-2 p-1 pr-1.5 rounded-full bg-black/45 backdrop-blur-md border border-white/10 min-w-0 max-w-[70%]">
+            {/* Left: Avatar + Creator Name + Seguir */}
+            <div className="inline-flex items-center gap-2 p-1 pr-1.5 rounded-full bg-[#121212]/60 backdrop-blur-xl border border-white/15 min-w-0 max-w-[64%] shadow-[0_8px_24px_rgba(0,0,0,0.35)]">
               <button
                 type="button"
                 onClick={() => onOpenProfile?.(stream.creator.handle)}
                 className="flex items-center gap-2 min-w-0 text-left"
               >
-                <div className="w-9 h-9 rounded-full bg-[#1A1E34] overflow-hidden flex items-center justify-center shrink-0 border border-white/20">
+                <div className="w-8 h-8 rounded-full bg-[#181920] overflow-hidden flex items-center justify-center shrink-0 border border-white/25">
                   {stream.creator.avatarUrl ? (
                     <img
                       src={stream.creator.avatarUrl}
@@ -2687,72 +2808,82 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <User className="w-4 h-4 text-[#A8AAC0]" aria-hidden="true" />
+                    <User className="w-4 h-4 text-white/80" aria-hidden="true" />
                   )}
                 </div>
-                <div className="flex flex-col min-w-0 leading-tight">
-                  <span className="text-xs sm:text-sm font-bold text-white truncate inline-flex items-center gap-1">
-                    <span className="truncate">
-                      {stream.creator.displayName || stream.creator.handle}
-                    </span>
-                    {isVerifiedCreator && <VerifiedBadge size="xs" />}
+                <span className="text-xs sm:text-sm font-bold text-white truncate inline-flex items-center gap-1 pr-0.5">
+                  <span className="truncate">
+                    {stream.creator.displayName || stream.creator.handle}
                   </span>
-                  <span className="text-[11px] font-medium text-white/80 inline-flex items-center gap-1 tabular-nums">
-                    <Heart className="w-2.5 h-2.5 text-white/80 fill-current" aria-hidden="true" />
-                    {formatCompact(liveLikesCount)}
-                  </span>
-                </div>
+                  {isVerifiedCreator && <VerifiedBadge size="xs" />}
+                </span>
               </button>
 
-              <span className="h-7 px-2.5 rounded-full bg-white/95 text-[#0F1224] text-xs font-bold inline-flex items-center gap-1 shrink-0 shadow tabular-nums">
-                <Heart className="w-3.5 h-3.5 text-[#FF6B4A] fill-current" aria-hidden="true" />
-                <span>{formatCompact(liveLikesCount)}</span>
-              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onToggleFollowCreator) {
+                    onToggleFollowCreator();
+                  } else {
+                    onNotifyToast?.('Perfil disponible para nuevos seguidores.');
+                  }
+                }}
+                className={`h-7 px-3 rounded-full text-[11px] font-bold shrink-0 border transition-all ${
+                  isFollowingCreator
+                    ? 'bg-[#00BCD4]/20 border-[#00BCD4] text-[#00BCD4] shadow-[0_0_10px_rgba(0,188,212,0.35)]'
+                    : 'bg-[#E91E63] border-[#E91E63] text-white shadow-[0_0_12px_rgba(233,30,99,0.45)] hover:opacity-95'
+                }`}
+              >
+                {isFollowingCreator ? 'Siguiendo' : 'Seguir'}
+              </button>
             </div>
 
-            {/* Right: Viewers Pill + Power End-LIVE Button */}
+            {/* Right: Consolidated Viewers + Hearts Glass Pill + Close (X) */}
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setHostGuestsOpen(true)}
-                aria-label={`${viewerCount} espectadores`}
-                className="h-9 px-3 rounded-full bg-black/45 backdrop-blur-md border border-white/10 text-xs font-bold text-white inline-flex items-center gap-1.5 tabular-nums hover:bg-black/65"
+                aria-label={`${viewerCount} espectadores y ${liveLikesCount} corazones`}
+                className="min-h-[44px] px-3 rounded-full bg-[#121212]/60 backdrop-blur-xl border border-white/15 text-xs font-bold text-white inline-flex items-center gap-2.5 tabular-nums hover:border-[#00BCD4]/50 transition-colors shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
               >
-                <User className="w-3.5 h-3.5 text-white/85" aria-hidden="true" />
-                <span>{formatCompact(viewerCount)}</span>
+                <span className="inline-flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+                  <span>{formatCompact(viewerCount)}</span>
+                </span>
+                <span className="w-px h-3.5 bg-white/15" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1">
+                  <Heart className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+                  <span>{formatCompact(liveLikesCount)}</span>
+                </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setEndConfirmOpen(true)}
                 aria-label="Finalizar transmisión en vivo"
-                className="w-9 h-9 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-white flex items-center justify-center hover:bg-[#A70138] transition-colors"
+                className="w-11 h-11 rounded-full bg-[#121212]/60 backdrop-blur-xl border border-white/15 text-white flex items-center justify-center hover:border-[#E91E63] hover:text-[#E91E63] transition-colors shadow-[0_8px_24px_rgba(0,0,0,0.35)]"
               >
-                <Power className="w-4 h-4" aria-hidden="true" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           </div>
 
-          {/* Second Row: Level Progress + Clasificación diaria + Meta Nv */}
+          {/* Top-Left Compact Rank & Level Badges */}
           {renderCreatorProgressPills(true)}
 
-          {/* Right Mini Live Health Pill (matching Screenshots 2 & 3) */}
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setHostSheet('more')}
-              aria-label="Estado de transmisión"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-sm border border-white/10 text-[11px] text-white/90"
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  isLivePaused ? 'bg-amber-400' : 'bg-[#00F0B5] animate-pulse'
-                }`}
-              />
-              <Home className="w-3 h-3" aria-hidden="true" />
-              <ChevronRight className="w-3 h-3 text-white/70" aria-hidden="true" />
-            </button>
-          </div>
+          {/* Dynamic Creator LIVE Title Control */}
+          <button
+            type="button"
+            onClick={handleOpenTitleDialog}
+            aria-label={streamTitle ? `Editar título: ${streamTitle}` : 'Añadir título al LIVE'}
+            className={`w-fit max-w-[85%] px-2.5 py-1 rounded-full backdrop-blur-md border text-xs transition-colors inline-flex items-center gap-1.5 ${
+              streamTitle
+                ? 'bg-[#121212]/55 border-white/15 font-semibold text-white hover:border-[#E91E63]/60'
+                : 'bg-[#121212]/45 border-white/10 font-medium text-white/55 hover:text-white/85'
+            }`}
+          >
+            <span className="truncate">{streamTitle || '＋ Añadir título'}</span>
+          </button>
 
           {(vipDonorAlertEnabled || audienceFavoritesEnabled) && (
             <div className="flex flex-col gap-1.5">
@@ -2861,9 +2992,9 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
           </div>
         )}
 
-        {/* Center Camera Prompt when camera paused or unavailable */}
+        {/* Center Camera Prompt when camera paused or unavailable (Host only) */}
         {showCreatorPlaceholder && !isBattle && (
-          <div className="relative z-10 flex flex-col items-center text-center gap-2.5 my-auto px-4">
+          <div className="relative z-10 flex flex-col items-center text-center gap-3 my-auto px-5">
             <div className="w-20 h-20 rounded-full bg-[#1A1E34] border-2 border-[#00F0B5] overflow-hidden flex items-center justify-center shadow-xl">
               {stream.creator.avatarUrl ? (
                 <img
@@ -2876,32 +3007,34 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
                 <User className="w-9 h-9 text-[#A8AAC0]" aria-hidden="true" />
               )}
             </div>
-            <p className="text-xs sm:text-sm font-medium text-white/90 drop-shadow">
-              {cameraError
-                ? cameraError
-                : !camEnabled
-                ? 'Cámara pausada por el anfitrión'
-                : 'Activando cámara...'}
-            </p>
-            {cameraError && (
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => startOrSwitchCamera(facingMode, undefined, true)}
-                  className="min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-[#00F0B5] text-[#05291E] text-xs font-bold"
-                >
-                  <Camera className="w-4 h-4" aria-hidden="true" />
-                  <span>Activar cámara</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleFlipCamera}
-                  className="min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-white/15 border border-white/20 text-white text-xs font-semibold hover:bg-white/20"
-                >
-                  <SwitchCamera className="w-4 h-4 text-[#00F0B5]" aria-hidden="true" />
-                  <span>{facingMode === 'user' ? 'Usar trasera' : 'Usar frontal'}</span>
-                </button>
+            {cameraError ? (
+              <div className="max-w-xs w-full rounded-2xl bg-[#121212]/85 backdrop-blur-xl border border-[#E91E63]/55 p-4 flex flex-col items-center gap-3 shadow-2xl">
+                <p className="text-xs sm:text-sm font-semibold text-white leading-relaxed">
+                  {cameraError}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => startOrSwitchCamera(facingMode, undefined, true)}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-gradient-to-r from-[#E91E63] to-[#FF2E93] text-white text-xs font-bold shadow-[0_0_16px_rgba(233,30,99,0.45)] active:scale-95 transition-transform"
+                  >
+                    <Camera className="w-4 h-4" aria-hidden="true" />
+                    <span>Reintentar cámara</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleFlipCamera}
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-white/10 border border-white/20 text-white text-xs font-semibold hover:bg-white/20 active:scale-95 transition-transform"
+                  >
+                    <SwitchCamera className="w-4 h-4 text-[#00BCD4]" aria-hidden="true" />
+                    <span>{facingMode === 'user' ? 'Usar trasera' : 'Usar frontal'}</span>
+                  </button>
+                </div>
               </div>
+            ) : (
+              <p className="text-xs sm:text-sm font-medium text-white/90 drop-shadow">
+                {!camEnabled ? 'Cámara pausada por el anfitrión' : 'Activando cámara...'}
+              </p>
             )}
           </div>
         )}
@@ -2968,17 +3101,18 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
           {/* Clean ViroKlipz Live Chat Messages */}
           <div
             ref={chatScrollRef}
-            className="max-h-[185px] sm:max-h-[220px] overflow-y-auto flex flex-col gap-2 pr-4"
+            className="max-h-[175px] sm:max-h-[210px] overflow-y-auto flex flex-col gap-1.5 pr-4"
           >
-            <div className="w-fit max-w-[92%] inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#121212]/65 backdrop-blur-md border border-white/10 text-[11px] text-white/90">
-              <span aria-hidden="true">👋</span>
-              <span>Bienvenido a LIVE · Respeta las normas de ViroKlipz</span>
-            </div>
+            {showHostWelcomeHint && (
+              <p className="text-[11px] text-white/55 drop-shadow transition-opacity">
+                Bienvenido a LIVE · Respeta las normas de ViroKlipz.
+              </p>
+            )}
 
             {renderChatMessagesList(true)}
 
             {memberJoinNotice && (
-              <div className="w-fit max-w-[90%] inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#121212]/65 backdrop-blur-md border border-white/10 text-xs text-white/95">
+              <div className="w-fit max-w-[90%] inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#121212]/60 backdrop-blur-md border border-white/10 text-xs text-white/95">
                 <span aria-hidden="true">👋</span>
                 <span className="font-medium">{memberJoinNotice}</span>
               </div>
@@ -2995,12 +3129,12 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
                 placeholder="Escribe un mensaje como anfitrión..."
                 autoFocus
                 aria-label="Escribir mensaje como anfitrión"
-                className="flex-1 h-10 rounded-full bg-black/65 backdrop-blur-md border border-[#00F0B5]/60 px-4 text-xs sm:text-sm text-white placeholder:text-white/65 focus:outline-none"
+                className="flex-1 h-10 rounded-full bg-[#121212]/80 backdrop-blur-xl border border-[#00BCD4]/60 px-4 text-xs sm:text-sm text-white placeholder:text-white/55 focus:outline-none"
               />
               <button
                 type="submit"
                 aria-label="Enviar mensaje"
-                className="w-10 h-10 rounded-full bg-[#00F0B5] text-[#05291E] flex items-center justify-center shrink-0 font-bold"
+                className="w-10 h-10 rounded-full bg-[#00BCD4] text-[#05242B] flex items-center justify-center shrink-0 font-bold"
               >
                 <Send className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -3008,181 +3142,112 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
                 type="button"
                 onClick={() => setHostChatOpen(false)}
                 aria-label="Cerrar teclado de chat"
-                className="w-9 h-9 rounded-full bg-black/55 border border-white/15 text-white flex items-center justify-center shrink-0"
+                className="w-9 h-9 rounded-full bg-[#121212]/70 border border-white/15 text-white flex items-center justify-center shrink-0"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </form>
           )}
 
-          {/* Co-Broadcast Invite Card */}
-          {isBattle ? (
-            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-white/12 backdrop-blur-md border border-[#00F0B5]/40">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Swords className="w-4 h-4 text-[#00F0B5] shrink-0" aria-hidden="true" />
-                <p className="text-xs text-white truncate">
-                  En emisión conjunta con @{stream.battleOpponentHandle}
-                </p>
-              </div>
+          {/* Compact Floating Co-Broadcast Invite Action */}
+          <div className="flex items-center gap-2">
+            {isBattle ? (
               <button
                 type="button"
                 onClick={() => handleSelectCoHost(null)}
-                className="px-2.5 py-1 rounded-full bg-white/15 text-xs font-bold text-white hover:bg-[#A70138] shrink-0"
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#121212]/60 backdrop-blur-xl border border-[#00BCD4]/55 text-xs font-semibold text-white hover:border-[#E91E63] transition-colors"
               >
-                Desconectar
+                <Swords className="w-3.5 h-3.5 text-[#00BCD4]" aria-hidden="true" />
+                <span>@{stream.battleOpponentHandle} · Desconectar</span>
               </button>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-white/12 backdrop-blur-md border border-white/10">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Link2 className="w-4 h-4 text-white shrink-0" aria-hidden="true" />
-                <p className="text-xs text-white/95 leading-snug">
-                  Invita a otro creador a realizar una emisión LIVE conjunta y haz nuevos amigos
-                </p>
-              </div>
-              <div className="w-px h-7 bg-white/15 shrink-0" />
+            ) : (
               <button
                 type="button"
                 onClick={() => setCoHostSheetOpen(true)}
-                className="text-xs font-bold text-[#00F0B5] hover:text-white px-2 py-1 shrink-0"
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#121212]/60 backdrop-blur-xl border border-white/15 text-xs font-semibold text-white hover:border-[#00BCD4]/60 transition-colors"
               >
+                <Link2 className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+                <span>Invitar</span>
+              </button>
+            )}
+          </div>
+
+          {/* Minimalist 3-Button Host Bottom Dock (Glassmorphism — Gifts hidden for Host) */}
+          <div className="w-full grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-[#121212]/60 backdrop-blur-xl border border-white/15 shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+            <button
+              type="button"
+              onClick={() => setCoHostSheetOpen(true)}
+              aria-label="Invitar"
+              className={`min-h-[44px] py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
+                isBattle || coHostSheetOpen
+                  ? 'bg-[#00BCD4]/15 border-[#00BCD4]/60 text-[#00BCD4] shadow-[0_0_12px_rgba(0,188,212,0.3)]'
+                  : 'bg-transparent border-transparent text-white hover:bg-white/5'
+              }`}
+            >
+              <Link2
+                className={`w-4 h-4 ${
+                  isBattle || coHostSheetOpen
+                    ? 'text-[#00BCD4] drop-shadow-[0_0_8px_rgba(0,188,212,0.85)]'
+                    : 'text-white'
+                }`}
+                aria-hidden="true"
+              />
+              <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
                 Invitar
-              </button>
-            </div>
-          )}
+              </span>
+            </button>
 
-          {/* Fan Highlights Permission Card (Screenshot 2) */}
-          {!allowHighlights && (
-            <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-white/12 backdrop-blur-md border border-white/10">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Heart className="w-4 h-4 text-white shrink-0" aria-hidden="true" />
-                <p className="text-xs text-white/95 leading-snug">
-                  Puedes permitir que los fans publiquen momentos destacados de tu LIVE.
-                </p>
-              </div>
-              <div className="w-px h-7 bg-white/15 shrink-0" />
-              <button
-                type="button"
-                onClick={() => {
-                  setAllowHighlights(true);
-                  void api.updateLiveRoomSettings(stream.id, { allowHighlights: true }).catch(() => {});
-                  onNotifyToast?.('Momentos destacados para fans permitidos.');
-                }}
-                className="text-xs font-bold text-white hover:text-[#00F0B5] px-2 py-1 shrink-0"
-              >
-                Permitir
-              </button>
-            </div>
-          )}
-
-          {/* Bottom 6-Icon Host Toolbar (Screenshot 2) */}
-          <div className="flex items-center justify-between gap-2 pt-0.5">
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setCoHostSheetOpen(true)}
-                aria-label="Invitar co-anfitrión"
-                className={`w-10 h-10 rounded-full bg-black/55 backdrop-blur-md border-2 flex items-center justify-center transition-colors ${
-                  isBattle
-                    ? 'border-[#00F0B5] text-[#00F0B5]'
-                    : 'border-[#FF2E93]/80 text-[#00F0B5]'
-                }`}
-              >
-                <Link2 className="w-4 h-4" aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setGuestSheetOpen(true)}
-                aria-label="Solicitudes de invitados"
-                className="relative w-10 h-10 rounded-full bg-black/55 backdrop-blur-md border-2 border-[#00F0B5]/80 text-[#FF6DAF] flex items-center justify-center"
-              >
-                <Users className="w-4 h-4" aria-hidden="true" />
-                {guestRequests.length > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FE2C55] text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums shadow">
-                    {guestRequests.length}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setHostGuestsOpen(true)}
-                aria-label="Espectadores y donadores"
-                className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md border border-white/20 text-white flex items-center justify-center"
-              >
-                <Crown className="w-4 h-4 text-[#FFB84D]" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setHostSheet('interact')}
-                aria-label="Interactúa con los demás"
-                className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
-                  hostSheet === 'interact'
-                    ? 'bg-[#00F0B5] border-[#00F0B5] text-[#05291E]'
-                    : 'bg-black/55 border-white/15 text-white'
-                }`}
-              >
-                <MessageSquarePlus className="w-4 h-4" aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setHostSheet('share')}
-                aria-label="Compartir LIVE"
-                className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center active:scale-90 transition-all ${
+            <button
+              type="button"
+              onClick={() => setHostSheet('share')}
+              aria-label="Compartir"
+              className={`min-h-[44px] py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
+                hostSheet === 'share'
+                  ? 'bg-[#00BCD4]/15 border-[#00BCD4]/60 text-[#00BCD4] shadow-[0_0_12px_rgba(0,188,212,0.3)]'
+                  : 'bg-transparent border-transparent text-white hover:bg-white/5'
+              }`}
+            >
+              <Share2
+                className={`w-4 h-4 ${
                   hostSheet === 'share'
-                    ? 'bg-[#00F0B5] border-[#00F0B5] text-[#05291E]'
-                    : 'bg-black/55 border-white/15 text-white'
+                    ? 'text-[#00BCD4] drop-shadow-[0_0_8px_rgba(0,188,212,0.85)]'
+                    : 'text-white'
                 }`}
-              >
-                <Share2 className="w-4 h-4" aria-hidden="true" />
-              </button>
+                aria-hidden="true"
+              />
+              <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
+                Compartir
+              </span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => setHostSheet('effects')}
-                aria-label="Efectos y música de LIVE"
-                className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center active:scale-90 transition-all ${
-                  hostSheet === 'effects' || activeFilterId !== 'normal' || activeMusic !== 'none'
-                    ? 'bg-[#00F0B5] border-[#00F0B5] text-[#05291E]'
-                    : 'bg-black/55 border-white/15 text-white'
-                }`}
-              >
-                <Wand2 className="w-4 h-4" aria-hidden="true" />
-              </button>
-
-              {isBattle && !giftsDisabled && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGiftTargetCreatorId(stream.battleOpponentId ?? undefined);
-                    setGiftPickerOpen(true);
-                  }}
-                  aria-label="Regalo PK"
-                  className="h-10 px-3 rounded-full bg-gradient-to-r from-[#FF2E93] to-[#FE2C55] text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-lg active:scale-95 transition-transform"
-                >
-                  <Gift className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Regalo</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setHostSheet('more')}
-                aria-label="Más controles del LIVE"
-                className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center transition-colors ${
+            <button
+              type="button"
+              onClick={() => setHostSheet('more')}
+              aria-label="Más opciones"
+              className={`relative min-h-[44px] py-1.5 px-1 rounded-xl flex flex-col items-center justify-center gap-1 border transition-all ${
+                hostSheet === 'more'
+                  ? 'bg-[#E91E63]/15 border-[#E91E63]/60 text-[#E91E63] shadow-[0_0_12px_rgba(233,30,99,0.3)]'
+                  : 'bg-transparent border-transparent text-white hover:bg-white/5'
+              }`}
+            >
+              <MoreHorizontal
+                className={`w-4 h-4 ${
                   hostSheet === 'more'
-                    ? 'bg-[#00F0B5] border-[#00F0B5] text-[#05291E]'
-                    : 'bg-black/55 border-white/15 text-white'
+                    ? 'text-[#E91E63] drop-shadow-[0_0_8px_rgba(233,30,99,0.85)]'
+                    : 'text-white'
                 }`}
-              >
-                <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
+                aria-hidden="true"
+              />
+              <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
+                Más opciones
+              </span>
+              {guestRequests.length > 0 && (
+                <span
+                  aria-label={`${guestRequests.length} solicitudes`}
+                  className="absolute top-1.5 right-3 w-2 h-2 rounded-full bg-[#E91E63] shadow-[0_0_8px_rgba(233,30,99,0.9)]"
+                />
+              )}
+            </button>
           </div>
         </div>
 
@@ -3217,6 +3282,70 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
                   className="w-full h-10 rounded-full bg-white/10 text-white text-xs font-semibold hover:bg-white/15"
                 >
                   Seguir transmitiendo
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Dynamic Live Title Edit AlertDialog (ViroKlipz Style) */}
+        {titleDialogOpen && (
+          <div
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-5"
+            onClick={() => !savingTitle && setTitleDialogOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="live-title-dialog-heading"
+              className="w-full max-w-xs rounded-3xl bg-[#121212]/95 backdrop-blur-2xl border border-white/15 p-5 flex flex-col gap-3.5 shadow-[0_20px_50px_rgba(0,0,0,0.85)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3
+                  id="live-title-dialog-heading"
+                  className="text-base font-extrabold text-white"
+                >
+                  Título del LIVE
+                </h3>
+                <span className="text-[11px] font-mono text-white/55 tabular-nums">
+                  {titleDraft.length}/60
+                </span>
+              </div>
+
+              <input
+                type="text"
+                maxLength={60}
+                autoFocus
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value.slice(0, 60))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleSaveLiveTitle();
+                  }
+                }}
+                placeholder="Ej. Música y charla en vivo..."
+                aria-label="Escribe el título del LIVE"
+                className="w-full min-h-[46px] rounded-2xl bg-[#181920] border border-white/15 px-3.5 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#E91E63]"
+              />
+
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <button
+                  type="button"
+                  disabled={savingTitle}
+                  onClick={() => setTitleDialogOpen(false)}
+                  className="min-h-[44px] rounded-full bg-white/10 border border-white/15 text-xs font-bold text-[#E91E63] hover:bg-white/15 transition-colors disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={savingTitle}
+                  onClick={() => void handleSaveLiveTitle()}
+                  className="min-h-[44px] rounded-full bg-gradient-to-r from-[#E91E63] to-[#FF2E93] text-xs font-extrabold text-white shadow-[0_0_16px_rgba(233,30,99,0.5)] hover:opacity-95 transition-opacity disabled:opacity-50"
+                >
+                  {savingTitle ? 'Guardando...' : 'Guardar'}
                 </button>
               </div>
             </div>
@@ -3424,6 +3553,8 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
             resolution={streamResolution}
             audience={stream.audience || 'everyone'}
             onClose={() => setHostSheet('none')}
+            camEnabled={camEnabled}
+            onToggleCam={handleToggleCam}
             onFlipCamera={handleFlipCamera}
             isMirrored={isMirrored}
             onToggleMirror={() => setIsMirrored((v) => !v)}
@@ -3432,6 +3563,18 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
             onToggleMic={handleToggleMic}
             isPaused={isLivePaused}
             onTogglePause={handleTogglePause}
+            hasActiveEffects={
+              enhanceEnabled ||
+              activeFilterId !== 'normal' ||
+              activeMusic !== 'none' ||
+              activeBackdrop !== 'none' ||
+              Boolean(activeSticker) ||
+              voiceEffect !== 'none'
+            }
+            onOpenEffects={() => setHostSheet('effects')}
+            onOpenInteract={() => setHostSheet('interact')}
+            guestRequestsCount={guestRequests.length}
+            onOpenGuestRequests={() => setGuestSheetOpen(true)}
             giftsDisabled={giftsDisabled}
             onToggleGiftsDisabled={() => {
               const next = !giftsDisabled;
@@ -3452,6 +3595,17 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
               const next = !showAboutMe;
               setShowAboutMe(next);
               void api.updateLiveRoomSettings(stream.id, { showAboutMe: next }).catch(() => {});
+            }}
+            allowHighlights={allowHighlights}
+            onToggleAllowHighlights={() => {
+              const next = !allowHighlights;
+              setAllowHighlights(next);
+              void api.updateLiveRoomSettings(stream.id, { allowHighlights: next }).catch(() => {});
+              onNotifyToast?.(
+                next
+                  ? 'Momentos destacados para fans permitidos.'
+                  : 'Momentos destacados desactivados.'
+              );
             }}
             onUpdateTitle={async (nextTitle) => {
               setStreamTitle(nextTitle);
@@ -3926,6 +4080,8 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
             }}
             onSendGift={handleSendGift}
             onChestAction={handleChestAction}
+            onRequireAuth={onRequireAuth}
+            onNotifyToast={onNotifyToast}
             onOpenRecharge={(pkgId) => {
               setGiftPickerOpen(false);
               setCryptoRechargePackId(pkgId || 'pack_welcome');
@@ -4151,6 +4307,13 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
         {/* Second Slim Pill Row */}
         {renderCreatorProgressPills(false)}
 
+        {/* Viewer Dynamic LIVE Title (Hidden cleanly when empty) */}
+        {streamTitle ? (
+          <p className="w-fit max-w-[90%] px-2.5 py-0.5 rounded-full bg-[#121212]/50 backdrop-blur-md border border-white/10 text-xs sm:text-sm font-semibold text-white truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]">
+            {streamTitle}
+          </p>
+        ) : null}
+
         {/* Viewer LIVE VIP Donor & Audience Favorites Spotlight (Photos & Names) */}
         {(vipDonorAlertEnabled || audienceFavoritesEnabled) && (
           <div className="flex flex-col gap-1.5">
@@ -4269,8 +4432,8 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
           </div>
           <p className="text-xs sm:text-sm font-medium text-white/90 drop-shadow">
             {broadcasterOffline
-              ? 'El creador pausó o desconectó su cámara'
-              : 'Conectando cámara en vivo...'}
+              ? 'El creador pausó o desconectó el video'
+              : 'Conectando transmisión en vivo...'}
           </p>
         </div>
       )}
@@ -4381,42 +4544,9 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
             </form>
           )}
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {/* Solicitar unirte como invitado/a */}
-            <button
-              type="button"
-              onClick={() => setGuestSheetOpen(true)}
-              aria-label="Solicitar unirte como invitado"
-              className="relative w-10 h-10 rounded-full bg-black/50 backdrop-blur-md border border-white/15 flex items-center justify-center active:scale-90 transition-transform"
-            >
-              <Users className="w-4 h-4 text-[#00F0B5]" aria-hidden="true" />
-              {guestRequests.length > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#FE2C55] text-white text-[9px] font-extrabold flex items-center justify-center tabular-nums">
-                  {guestRequests.length}
-                </span>
-              )}
-            </button>
-
-            {/* Oferta Primera Recarga Cripto (%) */}
-            <button
-              type="button"
-              onClick={() => {
-                setCryptoRechargePackId('pack_welcome');
-                setCryptoRechargeOpen(true);
-              }}
-              aria-label="Recarga rápida con criptomoneda"
-              className="relative w-10 h-10 rounded-full bg-black/50 backdrop-blur-md border border-[#FFB84D]/50 flex items-center justify-center active:scale-90 transition-transform"
-            >
-              <span className="w-5 h-5 rounded-full bg-[#FFB84D] text-[#452300] text-[10px] font-black flex items-center justify-center">
-                V
-              </span>
-              <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#FE2C55] text-white text-[9px] font-extrabold flex items-center justify-center">
-                %
-              </span>
-            </button>
-
-            {/* Catálogo de Regalos ("Regalo" en Batalla PK) */}
-            {!giftsDisabled && (
+          {/* Solo regalo visible para espectadores (Chat + Regalos) */}
+          {!giftsDisabled && currentUser?.id !== stream.creatorId && (
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -4426,60 +4556,17 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
                 aria-label="Abrir regalos"
                 className={
                   isBattle
-                    ? 'h-10 px-3 rounded-full bg-gradient-to-r from-[#FF2E93] to-[#FE2C55] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition-transform'
-                    : 'w-10 h-10 rounded-full bg-black/50 backdrop-blur-md border border-[#FE2C55]/50 text-[#FE2C55] flex items-center justify-center active:scale-90 transition-transform'
+                    ? 'h-11 px-3.5 rounded-full bg-gradient-to-r from-[#E91E63] to-[#FF2E93] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-[0_0_16px_rgba(233,30,99,0.45)] active:scale-95 transition-transform'
+                    : 'w-11 h-11 rounded-full bg-[#121212]/70 backdrop-blur-md border border-[#E91E63]/60 text-[#E91E63] flex items-center justify-center shadow-[0_0_14px_rgba(233,30,99,0.28)] active:scale-90 transition-transform'
                 }
               >
                 <Gift className="w-4 h-4" aria-hidden="true" />
                 {isBattle && <span>Regalo</span>}
               </button>
-            )}
-
-            {/* Compartir LIVE con contador */}
-            <button
-              type="button"
-              onClick={() => {
-                setShareCount((c) => c + 1);
-                setHostSheet('share');
-              }}
-              aria-label="Compartir transmisión en vivo"
-              className="h-10 px-2.5 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-white flex items-center justify-center gap-1 active:scale-90 transition-transform"
-            >
-              <Share2 className="w-4 h-4" aria-hidden="true" />
-              <span className="text-[11px] font-bold tabular-nums">{shareCount}</span>
-            </button>
-          </div>
+            </div>
+          )}
         </div>
       </div>
-
-      {hostSheet === 'share' && (
-        <LiveShareSheet
-          stream={stream}
-          currentUser={currentUser ?? null}
-          onClose={() => setHostSheet('none')}
-          onOpenComments={() => viewerChatInputRef.current?.focus()}
-          onNotifyToast={onNotifyToast}
-        />
-      )}
-
-      {guestSheetOpen && (
-        <LiveGuestRequestSheet
-          stream={stream}
-          currentUser={currentUser ?? null}
-          isBroadcaster={false}
-          guestRequests={guestRequests}
-          hasRequested={Boolean(
-            currentUser && guestRequests.some((r) => r.userId === currentUser.id)
-          )}
-          isAcceptedGuest={Boolean(
-            currentUser && stream.battleOpponentId === currentUser.id
-          )}
-          onClose={() => setGuestSheetOpen(false)}
-          onRequestGuest={handleRequestGuest}
-          onCancelGuest={handleCancelGuest}
-          onNotifyToast={onNotifyToast}
-        />
-      )}
 
       {renderHighValueGiftOverlay()}
 
@@ -4495,6 +4582,8 @@ export const LiveBroadcastStage: React.FC<LiveBroadcastStageProps> = ({
           }}
           onSendGift={handleSendGift}
           onChestAction={handleChestAction}
+          onRequireAuth={onRequireAuth}
+          onNotifyToast={onNotifyToast}
           onOpenRecharge={(pkgId) => {
             setGiftPickerOpen(false);
             setCryptoRechargePackId(pkgId || 'pack_welcome');

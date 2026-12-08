@@ -50,12 +50,12 @@ export interface UserPublic {
 }
 
 export type VideoDistributionStage =
-  | 'initial_20_suggested'
-  | 'followers_plus_20'
-  | 'followers_plus_10_suggested'
-  | 'suggested_plus_30'
+  | 'testing_20'
+  | 'testing_20_2'
+  | 'testing_30'
+  | 'testing_10'
   | 'explore_page'
-  | 'stopped';
+  | 'dead';
 
 export type VideoAudience = 'everyone' | 'followers' | 'fans';
 
@@ -64,6 +64,7 @@ export interface VideoItem {
   creatorId: string;
   creator: UserPublic;
   videoUrl: string;
+  muxPlaybackId?: string | null;
   caption: string;
   audioTitle: string;
   category: string;
@@ -73,7 +74,9 @@ export interface VideoItem {
   viewsCount: number;
   replaysCount?: number;
   savesCount?: number;
+  sharesCount?: number;
   downloadsCount?: number;
+  engagementScore?: number;
   distributionStage?: VideoDistributionStage;
   audience?: VideoAudience;
   allowDownload: boolean;
@@ -146,9 +149,23 @@ export interface LiveSettings {
   welcomeBanner: string;
   audienceFavorites: boolean;
   vipDonorAlert: boolean;
+  fanClubTitle?: string;
+  fanClubPerk?: string;
   battleOpponentId: string | null;
   battleOpponentHandle: string | null;
   battleOpponentDisplayName: string | null;
+}
+
+export interface LiveStudioIngestCredentials {
+  rtmpUrl: string;
+  streamKey: string;
+  muxLiveStreamId?: string | null;
+  playbackId?: string | null;
+  playbackUrl?: string | null;
+  status: 'waiting' | 'active';
+  muxConfigured: boolean;
+  activeStreamId?: string | null;
+  updatedAt: string;
 }
 
 export interface LiveBattleCandidate {
@@ -200,7 +217,10 @@ export interface LiveStreamItem {
   creatorId: string;
   creator: UserPublic;
   title: string;
+  liveTitle?: string;
+  playbackUrl?: string | null;
   category: string;
+  gameCategory?: string | null;
   viewerCount: number;
   likesCount?: number;
   isActive: boolean;
@@ -502,8 +522,10 @@ export interface StudioVideoMetric {
   likesCount: number;
   commentsCount: number;
   savesCount: number;
+  sharesCount: number;
   downloadsCount: number;
   replaysCount?: number;
+  engagementScore: number;
   distributionStage: VideoDistributionStage;
   manuallyStopped?: boolean;
   createdAt: string;
@@ -524,6 +546,7 @@ export interface StudioMetricsResponse {
     totalLikes: number;
     totalComments: number;
     totalSaves: number;
+    totalShares?: number;
     totalDownloads: number;
     fansCount: number;
     superFansCount: number;

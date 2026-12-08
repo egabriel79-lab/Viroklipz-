@@ -12,6 +12,34 @@ interface AuthViewProps {
   onSuccess: (user: UserPublic) => void;
 }
 
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  'auth/user-not-found': 'El correo no está registrado.',
+  'auth/wrong-password': 'Contraseña incorrecta.',
+  'auth/invalid-credential': 'Correo o contraseña incorrectos.',
+  'auth/email-already-in-use': 'Este correo ya tiene una cuenta. Inicia sesión.',
+  'auth/invalid-email': 'Ingresa un correo electrónico válido.',
+  'auth/weak-password': 'La contraseña debe tener al menos 8 caracteres.',
+  'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.',
+  'auth/user-disabled': 'Tu cuenta ha sido suspendida temporalmente por moderación.',
+};
+
+function translateAuthError(err: unknown, fallback: string): string {
+  if (err && typeof err === 'object') {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === 'string' && AUTH_ERROR_MESSAGES[code]) {
+      return AUTH_ERROR_MESSAGES[code];
+    }
+    if (err instanceof Error && err.message) {
+      const matchedCode = Object.keys(AUTH_ERROR_MESSAGES).find((k) =>
+        err.message.includes(k)
+      );
+      if (matchedCode) return AUTH_ERROR_MESSAGES[matchedCode];
+      return err.message;
+    }
+  }
+  return fallback;
+}
+
 export const AuthView: React.FC<AuthViewProps> = ({
   mode,
   onSwitchMode,
@@ -158,7 +186,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
       setAuthToken(res.token);
       onSuccess(res.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error al autenticar.');
+      setError(translateAuthError(err, 'Error al autenticar.'));
     } finally {
       setLoading(false);
     }
@@ -579,7 +607,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                   ? 'Procesando...'
                   : isRegister
                   ? 'Crear cuenta'
-                  : 'Iniciar sesión'}
+                  : 'Entrar'}
               </span>
             </button>
 

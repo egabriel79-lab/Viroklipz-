@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -746,6 +746,8 @@ interface LiveGiftGridSheetProps {
   }) => void;
   onOpenRecharge: (packageId?: string) => void;
   onChestAction?: () => void;
+  onRequireAuth?: () => void;
+  onNotifyToast?: (msg: string) => void;
 }
 
 export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
@@ -757,11 +759,24 @@ export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
   onSendGift,
   onOpenRecharge,
   onChestAction,
+  onRequireAuth,
+  onNotifyToast,
 }) => {
   const [activeCategory, setActiveCategory] = useState<'all' | GiftCategoryId>('all');
-  const [selectedGiftId, setSelectedGiftId] = useState<string | null>(
-    FULL_GIFT_CATALOG[0]?.id ?? null
-  );
+  const [selectedGiftId, setSelectedGiftId] = useState<string | null>(null);
+  const [glowingGiftId, setGlowingGiftId] = useState<string | null>(null);
+  const [confirmGift, setConfirmGift] = useState<GiftCatalogItem | null>(null);
+  const [insufficientSnack, setInsufficientSnack] = useState<string | null>(null);
+  const tapTimerRef = useRef<number | null>(null);
+  const snackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+      if (snackTimerRef.current) window.clearTimeout(snackTimerRef.current);
+    };
+  }, []);
+
   const isBattle = Boolean(stream.battleOpponentId && stream.battleOpponentHandle);
   const [targetCreatorId, setTargetCreatorId] = useState<string>(() => {
     if (defaultTargetCreatorId) return defaultTargetCreatorId;
@@ -773,46 +788,74 @@ export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
 
   const coinsBalance = currentUser?.coinsBalance ?? 0;
   const chosenTarget = isBattle ? targetCreatorId : stream.creatorId;
+  const recipientName =
+    isBattle && chosenTarget === stream.battleOpponentId
+      ? stream.battleOpponentDisplayName || `@${stream.battleOpponentHandle}`
+      : stream.creator.displayName || `@${stream.creator.handle}`;
 
   const visibleGifts = useMemo(() => {
     if (activeCategory === 'all') return FULL_GIFT_CATALOG;
     return FULL_GIFT_CATALOG.filter((g) => g.category === activeCategory);
   }, [activeCategory]);
 
-  const selectedGift = useMemo(
-    () =>
-      visibleGifts.find((g) => g.id === selectedGiftId) ??
-      visibleGifts[0] ??
-      null,
-    [selectedGiftId, visibleGifts]
-  );
+  const showRedSnackBar = (msg: string) => {
+    setInsufficientSnack(msg);
+    onNotifyToast?.(msg);
+    if (snackTimerRef.current) window.clearTimeout(snackTimerRef.current);
+    snackTimerRef.current = window.setTimeout(() => {
+      setInsufficientSnack(null);
+    }, 3200);
+  };
 
-  const selectedInsufficient = Boolean(
-    selectedGift &&
-      currentUser &&
-      currentUser.id !== chosenTarget &&
-      coinsBalance < selectedGift.cost
-  );
+  const handleGiftCardTap = (gift: GiftCatalogItem) => {
+    if (!currentUser) {
+      onRequireAuth?.();
+      showRedSnackBar('Inicia sesión para enviar regalos.');
+      return;
+    }
+    if (currentUser.id === chosenTarget) {
+      showRedSnackBar('No puedes enviarte regalos a ti mismo.');
+      return;
+    }
 
-  const handleConfirmSend = () => {
-    if (!selectedGift) return;
-    if (selectedInsufficient) {
-      onOpenRecharge('pack_welcome');
+    setSelectedGiftId(gift.id);
+    setGlowingGiftId(gift.id);
+    if (tapTimerRef.current) window.clearTimeout(tapTimerRef.current);
+    tapTimerRef.current = window.setTimeout(() => {
+      setGlowingGiftId(null);
+      if (coinsBalance < gift.cost) {
+        showRedSnackBar(
+          `Saldo insuficiente · Necesitas ${gift.cost.toLocaleString('es-ES')} monedas`
+        );
+        return;
+      }
+      setConfirmGift(gift);
+    }, 140);
+  };
+
+  const handleConfirmDirectSend = () => {
+    if (!confirmGift || !currentUser || currentUser.id === chosenTarget) return;
+    if (coinsBalance < confirmGift.cost) {
+      setConfirmGift(null);
+      showRedSnackBar('Saldo insuficiente');
       return;
     }
     const mult =
       isBattle && stream.battleState?.status === 'ACTIVE' && stream.battleState.multiplier === 3
         ? 3
         : 1;
-    const giftPoints = (selectedGift.points ?? selectedGift.cost * 10) * mult;
+    const giftPoints = (confirmGift.points ?? confirmGift.cost * 10) * mult;
+    const giftToSend = confirmGift;
+    setConfirmGift(null);
     onSendGift({
-      name: selectedGift.name,
-      emoji: selectedGift.emoji,
-      imageUrl: selectedGift.imageUrl,
-      cost: selectedGift.cost,
+      name: giftToSend.name,
+      emoji: giftToSend.emoji,
+      imageUrl: giftToSend.imageUrl,
+      cost: giftToSend.cost,
       points: giftPoints,
       targetCreatorId: chosenTarget,
     });
+    onClose();
   };
 
   return (
@@ -948,9 +991,10 @@ export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
         )}
 
         {/* Scrollable 3D Gift Grid */}
-        <div className="flex-1 overflow-y-auto p-3 grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+        <div className="flex-1 overflow-y-auto p-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] grid grid-cols-3 sm:grid-cols-4 gap-2.5">
           {visibleGifts.map((gift, idx) => {
-            const isSelected = selectedGift?.id === gift.id;
+            const isSelected = glowingGiftId === gift.id || selectedGiftId === gift.id;
+            const isGlowing = glowingGiftId === gift.id;
             const isExclusive = gift.category === 'exclusivos';
             const exclusiveGlowCyan = idx % 2 === 0;
             const insufficient = Boolean(
@@ -968,15 +1012,19 @@ export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
               <button
                 key={gift.id}
                 type="button"
-                onClick={() => setSelectedGiftId(gift.id)}
+                onClick={() => handleGiftCardTap(gift)}
                 className={`relative rounded-2xl p-2 pt-2.5 flex flex-col items-center justify-between gap-1.5 text-center transition-all border ${
-                  isSelected
+                  isGlowing
+                    ? exclusiveGlowCyan
+                      ? 'bg-[#00BCD4]/20 border-[#00BCD4] ring-2 ring-[#00BCD4]/80 shadow-[0_0_26px_rgba(0,188,212,0.85)] scale-[1.03]'
+                      : 'bg-[#E91E63]/20 border-[#E91E63] ring-2 ring-[#E91E63]/80 shadow-[0_0_26px_rgba(233,30,99,0.85)] scale-[1.03]'
+                    : isSelected
                     ? isExclusive
-                      ? 'bg-gradient-to-b from-[#00BCD4]/20 via-[#161822] to-[#E91E63]/20 border-[#00BCD4] shadow-[0_0_22px_rgba(0,188,212,0.55),0_0_18px_rgba(233,30,99,0.45)] scale-[1.02]'
-                      : 'bg-[#E91E63]/15 border-[#E91E63] shadow-[0_0_18px_rgba(233,30,99,0.5)] scale-[1.02]'
+                      ? 'bg-gradient-to-b from-[#00BCD4]/20 via-[#161822] to-[#E91E63]/20 border-[#00BCD4] shadow-[0_0_22px_rgba(0,188,212,0.55),0_0_18px_rgba(233,30,99,0.45)]'
+                      : 'bg-[#E91E63]/15 border-[#E91E63] shadow-[0_0_18px_rgba(233,30,99,0.5)]'
                     : isExclusive
                     ? 'bg-gradient-to-b from-[#161C28] via-[#121212] to-[#1E1320] border-[#00BCD4]/55 shadow-[0_0_14px_rgba(0,188,212,0.25),0_0_12px_rgba(233,30,99,0.18)] hover:border-[#E91E63]'
-                    : 'bg-[#181920]/90 border-white/10 hover:border-white/25'
+                    : 'bg-[#181920]/90 border-white/10 hover:border-[#00BCD4]/60'
                 }`}
               >
                 {isExclusive ? (
@@ -1067,34 +1115,76 @@ export const LiveGiftGridSheet: React.FC<LiveGiftGridSheetProps> = ({
           })}
         </div>
 
-        {/* Floating Bottom Send Action Bar */}
-        <div className="shrink-0 px-4 py-3 pb-5 border-t border-white/10 bg-[#121212]/95 backdrop-blur-xl">
-          {selectedGift ? (
+        {/* Red Insufficient Balance SnackBar */}
+        {insufficientSnack && (
+          <div
+            role="alert"
+            className="mx-3 mb-3 px-3.5 py-2.5 rounded-xl bg-[#DC2626] border border-[#FCA5A5]/40 text-white text-xs font-bold flex items-center justify-between gap-2 shadow-[0_8px_24px_rgba(220,38,38,0.5)]"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-white" aria-hidden="true" />
+              <span className="truncate">{insufficientSnack}</span>
+            </span>
             <button
               type="button"
-              onClick={handleConfirmSend}
-              className={`w-full h-12 rounded-full text-sm font-extrabold flex items-center justify-center gap-2 transition-all active:scale-[0.99] shadow-lg ${
-                selectedInsufficient
-                  ? 'bg-white/10 border border-[#00BCD4]/60 text-[#00BCD4] hover:bg-[#00BCD4]/20'
-                  : 'bg-gradient-to-r from-[#E91E63] via-[#FF2E93] to-[#E91E63] text-white shadow-[0_6px_22px_rgba(233,30,99,0.45)] hover:opacity-95'
-              }`}
+              onClick={() => onOpenRecharge('pack_welcome')}
+              className="px-2.5 py-1 rounded-full bg-white text-[#991B1B] text-[11px] font-extrabold shrink-0 hover:bg-white/90"
             >
-              <Gift className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">
-                {selectedInsufficient
-                  ? `Recargar monedas (${selectedGift.cost.toLocaleString('es-ES')} requeridas)`
-                  : `Enviar ${selectedGift.name} (${selectedGift.cost.toLocaleString('es-ES')} ${
-                      selectedGift.cost === 1 ? 'moneda' : 'monedas'
-                    })`}
-              </span>
+              Recargar
             </button>
-          ) : (
-            <div className="w-full h-11 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-xs text-white/60">
-              Selecciona un regalo 3D para enviar
-            </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
+
+      {/* Direct Gift Confirmation AlertDialog */}
+      {confirmGift && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-5"
+          onClick={() => setConfirmGift(null)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="gift-confirm-title"
+            className="w-full max-w-xs rounded-3xl bg-[#121212]/95 backdrop-blur-2xl border border-white/15 p-5 flex flex-col items-center gap-4 text-center shadow-[0_20px_50px_rgba(0,0,0,0.85)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-20 h-20 rounded-2xl bg-[#040407] border border-[#00BCD4]/50 shadow-[0_0_24px_rgba(0,188,212,0.35)] flex items-center justify-center overflow-hidden">
+              {confirmGift.imageUrl ? (
+                <img
+                  src={confirmGift.imageUrl}
+                  alt={confirmGift.name}
+                  className="w-16 h-16 object-contain"
+                />
+              ) : (
+                <span className="text-4xl">{confirmGift.emoji}</span>
+              )}
+            </div>
+
+            <p id="gift-confirm-title" className="text-sm font-bold text-white leading-snug">
+              ¿Enviar {confirmGift.name} por {confirmGift.cost.toLocaleString('es-ES')} monedas a{' '}
+              {recipientName}?
+            </p>
+
+            <div className="w-full grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmGift(null)}
+                className="min-h-[44px] rounded-full bg-white/10 border border-white/15 text-xs font-bold text-white hover:bg-white/15 transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDirectSend}
+                className="min-h-[44px] rounded-full bg-gradient-to-r from-[#E91E63] to-[#FF2E93] text-xs font-extrabold text-white shadow-[0_0_18px_rgba(233,30,99,0.5)] hover:opacity-95 transition-opacity"
+              >
+                Enviar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

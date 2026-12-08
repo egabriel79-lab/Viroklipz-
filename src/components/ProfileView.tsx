@@ -40,8 +40,11 @@ import {
   KeyRound,
   MailCheck,
   RefreshCw,
+  Share2,
+  Sparkles,
 } from 'lucide-react';
 import { api, setAuthToken } from '../lib/api';
+import { getDistributionStageMeta } from '../lib/videoDistribution';
 import {
   getAllLiveLevelMilestones,
   getLiveLevelFromXp,
@@ -205,8 +208,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [isFollowing, setIsFollowing] = useState(false);
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [likedVideos, setLikedVideos] = useState<VideoItem[]>([]);
+  const [savedVideos, setSavedVideos] = useState<VideoItem[]>([]);
   const [downloadedVideos, setDownloadedVideos] = useState<VideoItem[]>([]);
-  const [activeTab, setActiveTab] = useState<'videos' | 'likes' | 'downloads'>('videos');
+  const [activeTab, setActiveTab] = useState<'videos' | 'likes' | 'saved' | 'downloads'>('videos');
   const [loading, setLoading] = useState(false);
 
   // Full-screen subviews
@@ -340,6 +344,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setProfile(null);
       setVideos([]);
       setLikedVideos([]);
+      setSavedVideos([]);
       setDownloadedVideos([]);
       return;
     }
@@ -353,6 +358,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         setIsFollowing(res.isFollowing);
         setVideos(res.videos);
         setLikedVideos(res.likedVideos);
+        setSavedVideos(res.savedVideos || []);
         setDownloadedVideos(res.downloadedVideos);
         if (isSelf && res.profile) {
           onUserUpdated(res.profile);
@@ -370,6 +376,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       active = false;
     };
   }, [targetHandle, refreshSignal, currentUser?.id]);
+
+  useEffect(() => {
+    if (!subscribeWs || !targetHandle) return;
+    return subscribeWs((msg) => {
+      if (msg.type === 'user:saved-videos' && isSelf) {
+        api
+          .getProfile(targetHandle)
+          .then((res) => {
+            setSavedVideos(res.savedVideos || []);
+          })
+          .catch(() => {});
+      }
+    });
+  }, [subscribeWs, targetHandle, isSelf]);
 
   const openEditModal = () => {
     if (!currentUser) {
@@ -535,7 +555,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const handleToggleStudioVideoVisibility = async (mv: StudioVideoMetric) => {
     if (studioToggleBusyId) return;
-    const currentlyStopped = mv.distributionStage === 'stopped' || Boolean(mv.manuallyStopped);
+    const currentlyStopped = mv.distributionStage === 'dead' || Boolean(mv.manuallyStopped);
     const nextVisible = currentlyStopped;
     setStudioToggleBusyId(mv.id);
     try {
@@ -741,7 +761,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }
 
   const displayedList =
-    activeTab === 'videos' ? videos : activeTab === 'likes' ? likedVideos : downloadedVideos;
+    activeTab === 'videos'
+      ? videos
+      : activeTab === 'likes'
+      ? likedVideos
+      : activeTab === 'saved'
+      ? savedVideos
+      : downloadedVideos;
 
   const liveLevelProgress = getLiveLevelFromXp(profile?.liveXp ?? 0);
   const liveMilestones = getAllLiveLevelMilestones();
@@ -752,22 +778,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     return String(n);
   };
 
-  const getStageBadge = (stage: string) => {
-    switch (stage) {
-      case 'stopped':
-        return { label: 'Deja de mostrarlo', cls: 'bg-slate-100 text-slate-600' };
-      case 'explore_page':
-        return { label: 'Página Explorar', cls: 'bg-emerald-50 text-emerald-700' };
-      case 'suggested_plus_30':
-        return { label: 'Sugeridos +30%', cls: 'bg-indigo-50 text-indigo-700' };
-      case 'followers_plus_10_suggested':
-        return { label: 'Seguidores +10%', cls: 'bg-sky-50 text-sky-700' };
-      case 'followers_plus_20':
-        return { label: 'Seguidores +20%', cls: 'bg-amber-50 text-amber-700' };
-      default:
-        return { label: '20 sugeridos', cls: 'bg-slate-100 text-slate-600' };
-    }
-  };
+  const getStageBadge = (stage: string) => getDistributionStageMeta(stage);
 
   /* FULL-SCREEN VIROKLIPZ STUDIO METRICS SCREEN */
   if (studioOpen && currentUser && isSelf) {
@@ -892,7 +903,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <div className="flex flex-col gap-3">
                     {studioMetrics.videos.map((mv) => {
                       const matchedVideo = videos.find((item) => item.id === mv.id);
-                      const isStopped = mv.distributionStage === 'stopped' || Boolean(mv.manuallyStopped);
+                      const isStopped = mv.distributionStage === 'dead' || Boolean(mv.manuallyStopped);
                       const isBusy = studioToggleBusyId === mv.id;
                       const stageBadge = getStageBadge(mv.distributionStage);
                       return (
@@ -944,7 +955,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               </button>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm font-mono font-semibold text-slate-600 tabular-nums">
+                            <div className="flex flex-wrap items-center gap-3.5 text-xs sm:text-sm font-mono font-semibold text-slate-600 tabular-nums">
                               <span className="inline-flex items-center gap-1.5">
                                 <Eye className="w-4 h-4 text-[#0EA5E9]" aria-hidden="true" />
                                 {formatStudioStat(mv.viewsCount)}
@@ -958,8 +969,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                                 {formatStudioStat(mv.savesCount)}
                               </span>
                               <span className="inline-flex items-center gap-1.5">
+                                <Share2 className="w-4 h-4 text-[#F59E0B]" aria-hidden="true" />
+                                {formatStudioStat((mv.sharesCount ?? 0) + (mv.downloadsCount ?? 0))}
+                              </span>
+                              <span className="inline-flex items-center gap-1.5">
                                 <Repeat2 className="w-4 h-4 text-[#10B981]" aria-hidden="true" />
                                 {formatStudioStat(mv.replaysCount ?? 0)}
+                              </span>
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-sans font-bold ${stageBadge.cls}`}>
+                                <Sparkles className="w-3 h-3" aria-hidden="true" />
+                                {stageBadge.label} · {mv.engagementScore ?? 0} pts
                               </span>
                             </div>
                           </div>
@@ -2573,54 +2592,68 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </section>
 
-        {/* Preserved Profile Tabs: Videos | Me gusta | Descargas */}
+        {/* Preserved Profile Tabs: Videos | Me gusta | Guardados | Descargas */}
         <section ref={tabsSectionRef} className="flex-1 flex flex-col gap-4">
           <div
             role="tablist"
             aria-label="Secciones de perfil"
-            className="grid grid-cols-3 lg:flex lg:gap-8 border-b border-[#44475A]/40"
+            className="grid grid-cols-4 lg:flex lg:gap-8 border-b border-[#44475A]/40"
           >
             <button
               role="tab"
               aria-selected={activeTab === 'videos'}
               type="button"
               onClick={() => setActiveTab('videos')}
-              className={`pb-3 flex items-center justify-center gap-2 text-xs lg:text-sm font-semibold transition-colors ${
+              className={`pb-3 flex items-center justify-center gap-1.5 text-xs lg:text-sm font-semibold transition-colors ${
                 activeTab === 'videos'
                   ? 'text-[#FFEFF2] border-b-2 border-[#FF2E93]'
                   : 'text-[#A8AAC0] hover:text-[#FFEFF2]'
               }`}
             >
-              <LayoutGrid className="w-4 h-4" aria-hidden="true" />
-              <span>Videos</span>
+              <LayoutGrid className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Videos</span>
             </button>
             <button
               role="tab"
               aria-selected={activeTab === 'likes'}
               type="button"
               onClick={() => setActiveTab('likes')}
-              className={`pb-3 flex items-center justify-center gap-2 text-xs lg:text-sm font-semibold transition-colors ${
+              className={`pb-3 flex items-center justify-center gap-1.5 text-xs lg:text-sm font-semibold transition-colors ${
                 activeTab === 'likes'
                   ? 'text-[#FFEFF2] border-b-2 border-[#FF2E93]'
                   : 'text-[#A8AAC0] hover:text-[#FFEFF2]'
               }`}
             >
-              <Heart className="w-4 h-4" aria-hidden="true" />
-              <span>Me gusta</span>
+              <Heart className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Me gusta</span>
+            </button>
+            <button
+              role="tab"
+              aria-selected={activeTab === 'saved'}
+              type="button"
+              onClick={() => setActiveTab('saved')}
+              className={`pb-3 flex items-center justify-center gap-1.5 text-xs lg:text-sm font-semibold transition-colors ${
+                activeTab === 'saved'
+                  ? 'text-[#FFEFF2] border-b-2 border-[#00F0B5]'
+                  : 'text-[#A8AAC0] hover:text-[#FFEFF2]'
+              }`}
+            >
+              <Bookmark className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Guardados</span>
             </button>
             <button
               role="tab"
               aria-selected={activeTab === 'downloads'}
               type="button"
               onClick={() => setActiveTab('downloads')}
-              className={`pb-3 flex items-center justify-center gap-2 text-xs lg:text-sm font-semibold transition-colors ${
+              className={`pb-3 flex items-center justify-center gap-1.5 text-xs lg:text-sm font-semibold transition-colors ${
                 activeTab === 'downloads'
                   ? 'text-[#FFEFF2] border-b-2 border-[#FF2E93]'
                   : 'text-[#A8AAC0] hover:text-[#FFEFF2]'
               }`}
             >
-              <Download className="w-4 h-4" aria-hidden="true" />
-              <span>Descargas</span>
+              <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">Descargas</span>
             </button>
           </div>
 
@@ -2636,6 +2669,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   ? 'Sin videos publicados'
                   : activeTab === 'likes'
                   ? 'Sin me gusta todavía'
+                  : activeTab === 'saved'
+                  ? 'Sin videos guardados'
                   : 'Sin descargas guardadas'}
               </span>
               <span className="text-sm text-[#A8AAC0]">
@@ -2643,6 +2678,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   ? 'Tus clips aparecerán aquí cuando subas el primero.'
                   : activeTab === 'likes'
                   ? 'Los clips que te gusten aparecerán aquí.'
+                  : activeTab === 'saved'
+                  ? 'Toca el marcador en cualquier clip para guardarlo aquí.'
                   : 'Los clips que descargues aparecerán aquí.'}
               </span>
             </div>

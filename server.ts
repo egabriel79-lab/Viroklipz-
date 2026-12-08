@@ -24,6 +24,7 @@ import type {
   LiveSessionSummary,
   LiveSettings,
   LiveStreamItem,
+  LiveStudioIngestCredentials,
   NotificationItem,
   PresenceStatus,
   StudioCountryMetric,
@@ -45,6 +46,11 @@ import type {
 import { getChatId } from './src/lib/chatId.ts';
 import { findCatalogGift } from './src/lib/giftCatalog.ts';
 import { getGiftXpValue, getLiveLevelFromXp, getMinXpForLiveLevel } from './src/lib/liveLevels.ts';
+import {
+  computeVideoEngagementScore,
+  evaluateDistributionFunnel,
+  normalizeDistributionStage,
+} from './src/lib/videoDistribution.ts';
 import {
   createRateLimiter,
   createStripeCheckoutSession,
@@ -85,6 +91,7 @@ interface StoredUser {
   coverUrl?: string | null;
   coverUrls?: string[];
   liveSettings?: LiveSettings;
+  studioIngest?: LiveStudioIngestCredentials;
   liveXp?: number;
   creatorLevel?: number;
   currentXp?: number;
@@ -124,6 +131,7 @@ interface StoredVideo {
   creatorId: string;
   filename: string;
   remoteUrl?: string | null;
+  muxPlaybackId?: string | null;
   mimeType: string;
   caption: string;
   audioTitle: string;
@@ -134,7 +142,9 @@ interface StoredVideo {
   viewsCount: number;
   replaysCount?: number;
   savesCount?: number;
+  sharesCount?: number;
   downloadsCount?: number;
+  engagementScore?: number;
   countryViews?: Record<string, number>;
   distributionStage?: VideoDistributionStage;
   manuallyStopped?: boolean;
@@ -147,7 +157,9 @@ interface StoredLiveStream {
   id: string;
   creatorId: string;
   title: string;
+  playbackUrl?: string | null;
   category: string;
+  gameCategory?: string | null;
   isActive: boolean;
   startedAt: string;
   endedAt?: string;
@@ -1038,101 +1050,30 @@ function toPublicUser(u: StoredUser, includeEmail = false): UserPublic {
   };
 }
 
-const STAGE_PRIORITY: Record<VideoDistributionStage, number> = {
-  explore_page: 5,
-  suggested_plus_30: 4,
-  followers_plus_10_suggested: 3,
-  followers_plus_20: 2,
-  initial_20_suggested: 1,
-  stopped: 0,
-};
-
-function evaluateVideoDistribution(v: StoredVideo): VideoDistributionStage {
-  if (v.manuallyStopped) {
-    v.distributionStage = 'stopped';
-    return 'stopped';
-  }
-  const views = v.viewsCount || 0;
-  const likes = v.likesCount || 0;
-  const comments = v.commentsCount || 0;
-  const replays = v.replaysCount || 0;
-  const saves = (v.savesCount || 0) + (v.downloadsCount || 0);
-  const interactions = likes + comments + replays + saves;
-  const current: VideoDistributionStage = v.distributionStage || 'initial_20_suggested';
-
-  let next = current;
-
-  if (current === 'initial_20_suggested') {
-    if (saves >= 1 && replays >= 1) {
-      next = 'suggested_plus_30';
-    } else if (views >= 1 && likes >= 1) {
-      next = 'followers_plus_20';
-    } else if (views >= 5 && interactions === 0) {
-      next = 'stopped';
-    }
-  } else if (current === 'followers_plus_20') {
-    if (saves >= 1 && replays >= 1) {
-      next = 'suggested_plus_30';
-    } else if (interactions >= 2) {
-      next = 'followers_plus_10_suggested';
-    } else if (views >= 10 && interactions <= 1) {
-      next = 'stopped';
-    }
-  } else if (current === 'followers_plus_10_suggested') {
-    if (interactions >= 3) {
-      next = 'explore_page';
-    } else if (views >= 15 && interactions <= 2) {
-      next = 'stopped';
-    }
-  } else if (current === 'suggested_plus_30') {
-    if (interactions >= 3) {
-      next = 'explore_page';
-    } else if (views >= 15 && interactions <= 1) {
-      next = 'stopped';
-    }
-  } else if (current === 'stopped') {
-    if (interactions >= 3) {
-      next = 'explore_page';
-    } else if (saves >= 1 && replays >= 1) {
-      next = 'suggested_plus_30';
-    }
-  }
-
-  v.distributionStage = next;
-  return next;
+function getVideoEngagementScore(v: StoredVideo): number {
+  return computeVideoEngagementScore({
+    likes: v.likesCount || 0,
+    saves: v.savesCount || 0,
+    shares: (v.sharesCount || 0) + (v.downloadsCount || 0),
+    replays: v.replaysCount || 0,
+  });
 }
 
-function getFollowerReachPercent(stage: VideoDistributionStage): number {
-  switch (stage) {
-    case 'initial_20_suggested':
-      return 20;
-    case 'followers_plus_20':
-      return 40;
-    case 'followers_plus_10_suggested':
-      return 50;
-    case 'suggested_plus_30':
-    case 'explore_page':
-      return 100;
-    case 'stopped':
-    default:
-      return 0;
-  }
-}
-
-function followerMatchesCohort(
-  viewerId: string,
-  videoId: string,
-  followersCount: number,
-  reachPct: number
-): boolean {
-  if (reachPct <= 0) return false;
-  if (reachPct >= 100 || followersCount <= 4) return true;
-  const hash = crypto
-    .createHash('sha256')
-    .update(`${viewerId}:${videoId}`)
-    .digest();
-  const bucket = hash[0] % 100;
-  return bucket < reachPct;
+function evaluateVideoDistribution(v: StoredVideo, nowMs = Date.now()): VideoDistributionStage {
+  const result = evaluateDistributionFunnel({
+    views: v.viewsCount || 0,
+    likes: v.likesCount || 0,
+    saves: v.savesCount || 0,
+    shares: (v.sharesCount || 0) + (v.downloadsCount || 0),
+    replays: v.replaysCount || 0,
+    currentStage: v.distributionStage,
+    createdAt: v.createdAt,
+    manuallyStopped: Boolean(v.manuallyStopped),
+    nowMs,
+  });
+  v.engagementScore = result.engagementScore;
+  v.distributionStage = result.distributionStage;
+  return result.distributionStage;
 }
 
 function viewerCanSeeVideo(v: StoredVideo, viewerId: string | null): boolean {
@@ -1158,12 +1099,17 @@ function viewerCanSeeVideo(v: StoredVideo, viewerId: string | null): boolean {
 function enrichVideo(v: StoredVideo, viewerId: string | null): VideoItem | null {
   const creator = db.users.find((u) => u.id === v.creatorId);
   if (!creator) return null;
-  const stage = v.distributionStage || 'initial_20_suggested';
+  const stage = normalizeDistributionStage(v.distributionStage);
+  const engagementScore = getVideoEngagementScore(v);
+  const videoUrl = v.remoteUrl ? v.remoteUrl : `/uploads/${encodeURIComponent(v.filename)}`;
+  const detectedMuxMatch = videoUrl.match(/stream\.mux\.com\/([A-Za-z0-9_-]+)(?:\.m3u8|\/|$)/i);
+  const muxPlaybackId = v.muxPlaybackId || (detectedMuxMatch ? detectedMuxMatch[1] : null);
   return {
     id: v.id,
     creatorId: v.creatorId,
     creator: toPublicUser(creator),
-    videoUrl: v.remoteUrl ? v.remoteUrl : `/uploads/${encodeURIComponent(v.filename)}`,
+    videoUrl,
+    muxPlaybackId,
     caption: v.caption,
     audioTitle: v.audioTitle,
     category: v.category,
@@ -1173,7 +1119,9 @@ function enrichVideo(v: StoredVideo, viewerId: string | null): VideoItem | null 
     viewsCount: v.viewsCount,
     replaysCount: v.replaysCount || 0,
     savesCount: v.savesCount || 0,
+    sharesCount: v.sharesCount || 0,
     downloadsCount: v.downloadsCount || 0,
+    engagementScore,
     distributionStage: stage,
     audience: v.audience || 'everyone',
     allowDownload: v.allowDownload,
@@ -1662,6 +1610,144 @@ async function startServer() {
     }
   );
 
+  app.post(
+    '/api/live/mux-webhook',
+    express.raw({ type: 'application/json', limit: '512kb' }),
+    (req, res) => {
+      try {
+        const rawBody = Buffer.isBuffer(req.body)
+          ? req.body
+          : Buffer.from(JSON.stringify(req.body || {}));
+        const muxSecret = process.env.MUX_WEBHOOK_SECRET?.trim() || '';
+        if (muxSecret) {
+          const sigHeader = req.get('mux-signature') || '';
+          const parts = Object.fromEntries(
+            sigHeader.split(',').map((kv) => {
+              const [k, ...rest] = kv.trim().split('=');
+              return [k, rest.join('=')];
+            })
+          );
+          const timestamp = parts['t'] || '';
+          const signature = parts['v1'] || '';
+          if (!timestamp || !signature) {
+            res.status(400).json({ error: 'Firma Mux faltante.' });
+            return;
+          }
+          const expected = crypto
+            .createHmac('sha256', muxSecret)
+            .update(`${timestamp}.${rawBody.toString('utf8')}`)
+            .digest('hex');
+          const sigBuf = Buffer.from(signature, 'utf8');
+          const expBuf = Buffer.from(expected, 'utf8');
+          if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+            res.status(400).json({ error: 'Firma Mux inválida.' });
+            return;
+          }
+        }
+
+        const payload = JSON.parse(rawBody.toString('utf8')) as {
+          type?: string;
+          data?: {
+            id?: string;
+            stream_key?: string;
+            playback_ids?: Array<{ id?: string; policy?: string }>;
+          };
+        };
+
+        const eventType = payload.type || '';
+        const muxId = payload.data?.id || '';
+        const streamKey = payload.data?.stream_key || '';
+        const playbackId = payload.data?.playback_ids?.[0]?.id || '';
+
+        const creator = db.users.find(
+          (u) =>
+            u.studioIngest &&
+            ((muxId && u.studioIngest.muxLiveStreamId === muxId) ||
+              (streamKey && u.studioIngest.streamKey === streamKey))
+        );
+
+        if (creator && creator.studioIngest) {
+          const resolvedPlaybackId = playbackId || creator.studioIngest.playbackId || '';
+          const resolvedPlaybackUrl = resolvedPlaybackId
+            ? `https://stream.mux.com/${resolvedPlaybackId}.m3u8`
+            : creator.studioIngest.playbackUrl || null;
+          const nowIso = new Date().toISOString();
+
+          if (
+            eventType === 'video.live_stream.active' ||
+            eventType === 'video.live_stream.connected'
+          ) {
+            let activeStream = db.liveStreams.find(
+              (s) => s.creatorId === creator.id && s.isActive
+            );
+            if (!activeStream && creator.followersCount >= MIN_LIVE_FOLLOWERS) {
+              const savedDefaults = sanitizeLiveSettings(
+                creator.liveSettings,
+                DEFAULT_LIVE_SETTINGS
+              );
+              activeStream = {
+                id: crypto.randomUUID(),
+                creatorId: creator.id,
+                title: '',
+                playbackUrl: resolvedPlaybackUrl,
+                category: 'LIVE Studio',
+                isActive: true,
+                startedAt: nowIso,
+                peakViewers: 0,
+                donorIds: [],
+                newFollowersCount: 0,
+                chatMessages: [],
+                ...savedDefaults,
+              };
+              db.liveStreams.unshift(activeStream);
+              const item = formatLiveStreamItem(activeStream, creator);
+              item.viewerCount = 0;
+              broadcastAll({ type: 'live:started', stream: item });
+            } else if (activeStream && resolvedPlaybackUrl) {
+              activeStream.playbackUrl = resolvedPlaybackUrl;
+            }
+
+            creator.studioIngest = {
+              ...creator.studioIngest,
+              ...(resolvedPlaybackId ? { playbackId: resolvedPlaybackId } : {}),
+              playbackUrl: resolvedPlaybackUrl,
+              status: 'active',
+              activeStreamId: activeStream?.id ?? creator.studioIngest.activeStreamId ?? null,
+              updatedAt: nowIso,
+            };
+            saveDb();
+            pushToUser(creator.id, {
+              type: 'studio:status',
+              status: 'active',
+              streamId: activeStream?.id ?? null,
+              playbackUrl: resolvedPlaybackUrl,
+            });
+          } else if (
+            eventType === 'video.live_stream.idle' ||
+            eventType === 'video.live_stream.disconnected'
+          ) {
+            creator.studioIngest = {
+              ...creator.studioIngest,
+              status: 'waiting',
+              updatedAt: nowIso,
+            };
+            saveDb();
+            pushToUser(creator.id, {
+              type: 'studio:status',
+              status: 'waiting',
+              streamId: creator.studioIngest.activeStreamId ?? null,
+              playbackUrl: resolvedPlaybackUrl,
+            });
+          }
+        }
+
+        res.json({ received: true });
+      } catch {
+        res.status(400).json({ error: 'Payload Mux inválido.' });
+      }
+    }
+  );
+
   app.use(express.json({ limit: '2mb' }));
 
   const authLimiter = createRateLimiter({
@@ -1886,6 +1972,30 @@ async function startServer() {
     }
   }
 
+  function runDistributionCronJob(notifyFeed = true) {
+    const nowMs = Date.now();
+    let updated = 0;
+    for (const video of db.videos) {
+      const prevStage = video.distributionStage;
+      const prevScore = video.engagementScore;
+      const nextStage = evaluateVideoDistribution(video, nowMs);
+      if (nextStage !== prevStage || video.engagementScore !== prevScore) {
+        updated += 1;
+      }
+    }
+    if (updated > 0) {
+      saveDb();
+      if (notifyFeed) {
+        broadcastAll({ type: 'feed:new' });
+      }
+    }
+  }
+
+  runDistributionCronJob(false);
+  const distributionCronTimer = setInterval(() => {
+    runDistributionCronJob(true);
+  }, 15 * 60 * 1000);
+
   function pushToUser(userId: string, payload: unknown) {
     const raw = JSON.stringify(payload);
     for (const c of clients) {
@@ -2016,6 +2126,7 @@ async function startServer() {
           body?: string;
           giftName?: string;
           giftEmoji?: string;
+          emoji?: string;
           targetCreatorId?: string;
           asBroadcaster?: boolean;
           targetId?: string;
@@ -2100,6 +2211,7 @@ async function startServer() {
               audienceFavorites: Boolean(stream?.audienceFavorites),
               vipDonorAlert: Boolean(stream?.vipDonorAlert),
               title: stream?.title || '',
+              liveTitle: stream?.title || '',
               welcomeBanner: stream?.welcomeBanner || '',
               commentsDisabled: Boolean(stream?.commentsDisabled),
               giftsDisabled: Boolean(stream?.giftsDisabled),
@@ -2332,10 +2444,16 @@ async function startServer() {
             creator.liveTapsCount = (creator.liveTapsCount || 0) + 1;
             addCreatorXp(creator.id, 1);
           }
-          if (meta.userId && meta.userId !== stream.creatorId) {
+          let senderHandle: string | undefined;
+          let senderDisplayName: string | undefined;
+          if (meta.userId) {
             const tapper = db.users.find((u) => u.id === meta.userId);
             if (tapper) {
-              upsertLiveSupporter(stream, tapper, { taps: 1, scoreAdd: 1 });
+              senderHandle = tapper.handle;
+              senderDisplayName = tapper.displayName;
+              if (tapper.id !== stream.creatorId) {
+                upsertLiveSupporter(stream, tapper, { taps: 1, scoreAdd: 1 });
+              }
             }
           }
           const levelInfo = getLiveLevelFromXp(creator?.liveXp || 0);
@@ -2344,6 +2462,8 @@ async function startServer() {
             type: 'live:like',
             streamId: stream.id,
             likesCount: stream.likesCount,
+            senderHandle,
+            senderDisplayName,
             favorites: getSortedSupporters(stream.favorites),
             creatorLiveXp: levelInfo.xp,
             creatorLiveLevel: levelInfo.level,
@@ -2352,6 +2472,26 @@ async function startServer() {
             nextLevelXp: Math.max(100, Number(creator?.nextLevelXp ?? 100)),
             creatorLiveTapsCount: creator?.liveTapsCount || 0,
             creatorLiveGiftsCount: creator?.liveGiftsCount || 0,
+          });
+          return;
+        }
+
+        if (
+          msg.type === 'live:reaction' &&
+          typeof msg.streamId === 'string' &&
+          typeof msg.emoji === 'string'
+        ) {
+          const stream = db.liveStreams.find((s) => s.id === msg.streamId && s.isActive);
+          if (!stream) return;
+          const emoji = msg.emoji.trim().slice(0, 8);
+          if (!emoji) return;
+          const sender = meta.userId ? db.users.find((u) => u.id === meta.userId) : undefined;
+          broadcastToStream(stream.id, {
+            type: 'live:reaction',
+            streamId: stream.id,
+            emoji,
+            senderHandle: sender?.handle,
+            senderDisplayName: sender?.displayName,
           });
           return;
         }
@@ -2536,8 +2676,19 @@ async function startServer() {
             stream.battleState?.status === 'ACTIVE' && stream.battleState.multiplier === 3 ? 3 : 1;
           const battlePoints = Math.max(10, giftEcon.coins * 10) * activeMultiplier;
 
-          // Strict server-side coin balance enforcement for viewers/participants sending gifts
-          if (recipient && recipient.id !== user.id && Number(user.coinsBalance ?? 0) < giftEcon.coins) {
+          if (!recipient || recipient.id === user.id || user.id === stream.creatorId) {
+            ws.send(
+              JSON.stringify({
+                type: 'live:gift-error',
+                streamId: stream.id,
+                error: 'No puedes enviarte regalos a ti mismo.',
+              })
+            );
+            return;
+          }
+
+          // Strict server-side coin balance enforcement for viewers sending gifts
+          if (Number(user.coinsBalance ?? 0) < giftEcon.coins) {
             ws.send(
               JSON.stringify({
                 type: 'live:gift-error',
@@ -2882,15 +3033,24 @@ async function startServer() {
     const guardianRaw = req.body?.guardian && typeof req.body.guardian === 'object' ? req.body.guardian : null;
 
     if (!emailRaw || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailRaw)) {
-      res.status(400).json({ error: 'Ingresa un correo electrónico válido.' });
+      res.status(400).json({
+        code: 'auth/invalid-email',
+        error: 'Ingresa un correo electrónico válido.',
+      });
       return;
     }
     if (password.length < 8) {
-      res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres.' });
+      res.status(400).json({
+        code: 'auth/weak-password',
+        error: 'La contraseña debe tener al menos 8 caracteres.',
+      });
       return;
     }
     if (db.users.some((u) => u.email === emailRaw)) {
-      res.status(409).json({ error: 'Ya existe una cuenta registrada con este correo.' });
+      res.status(409).json({
+        code: 'auth/email-already-in-use',
+        error: 'Este correo ya tiene una cuenta. Inicia sesión.',
+      });
       return;
     }
 
@@ -2977,12 +3137,23 @@ async function startServer() {
       return;
     }
     const user = db.users.find((u) => u.email === emailRaw);
-    if (!user || !verifyPassword(password, user.passwordHash)) {
-      res.status(401).json({ error: 'Correo o contraseña incorrectos.' });
+    if (!user) {
+      res.status(401).json({
+        code: 'auth/user-not-found',
+        error: 'El correo no está registrado.',
+      });
+      return;
+    }
+    if (!verifyPassword(password, user.passwordHash)) {
+      res.status(401).json({
+        code: 'auth/wrong-password',
+        error: 'Contraseña incorrecta.',
+      });
       return;
     }
     if (user.isSuspended) {
       res.status(403).json({
+        code: 'auth/user-disabled',
         error: 'Tu cuenta ha sido suspendida temporalmente por moderación.',
       });
       return;
@@ -3544,15 +3715,19 @@ async function startServer() {
     const videos: StudioVideoMetric[] = myVideos.map((v) => ({
       id: v.id,
       caption: v.caption,
-      videoUrl: `/uploads/${encodeURIComponent(v.filename)}`,
+      videoUrl: v.remoteUrl ? v.remoteUrl : `/uploads/${encodeURIComponent(v.filename)}`,
       category: v.category,
       viewsCount: v.viewsCount || 0,
       likesCount: v.likesCount || 0,
       commentsCount: v.commentsCount || 0,
       savesCount: v.savesCount || 0,
+      sharesCount: v.sharesCount || 0,
       downloadsCount: v.downloadsCount || 0,
       replaysCount: v.replaysCount || 0,
-      distributionStage: v.manuallyStopped ? 'stopped' : v.distributionStage || 'initial_20_suggested',
+      engagementScore: getVideoEngagementScore(v),
+      distributionStage: v.manuallyStopped
+        ? 'dead'
+        : normalizeDistributionStage(v.distributionStage),
       manuallyStopped: Boolean(v.manuallyStopped),
       createdAt: v.createdAt,
     }));
@@ -3561,6 +3736,7 @@ async function startServer() {
     const totalLikes = videos.reduce((acc, v) => acc + v.likesCount, 0);
     const totalComments = videos.reduce((acc, v) => acc + v.commentsCount, 0);
     const totalSaves = videos.reduce((acc, v) => acc + v.savesCount, 0);
+    const totalShares = videos.reduce((acc, v) => acc + v.sharesCount, 0);
     const totalDownloads = videos.reduce((acc, v) => acc + v.downloadsCount, 0);
 
     // Fans & Super Fans calculation from real followers + interactions
@@ -3649,6 +3825,7 @@ async function startServer() {
         totalLikes: Math.max(totalLikes, creator.likesReceivedCount || 0),
         totalComments,
         totalSaves,
+        totalShares,
         totalDownloads,
         fansCount: Math.max(fanIds.size, creator.followersCount || 0),
         superFansCount,
@@ -3687,6 +3864,17 @@ async function startServer() {
       .map((v) => enrichVideo(v, viewerId))
       .filter((v): v is VideoItem => v !== null);
 
+    const savedIds = db.saves
+      .filter((s) => s.userId === user.id)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((s) => s.videoId);
+    const savedVideos = savedIds
+      .map((vid) => db.videos.find((v) => v.id === vid))
+      .filter((v): v is StoredVideo => Boolean(v))
+      .filter((v) => viewerCanSeeVideo(v, viewerId))
+      .map((v) => enrichVideo(v, viewerId))
+      .filter((v): v is VideoItem => v !== null);
+
     const downloadedIds = isSelf
       ? db.downloads
           .filter((d) => d.userId === user.id)
@@ -3704,6 +3892,7 @@ async function startServer() {
       isFollowing,
       videos,
       likedVideos,
+      savedVideos,
       downloadedVideos,
     });
   });
@@ -3883,7 +4072,7 @@ async function startServer() {
 
     const videos = db.videos
       .filter((v) => {
-        if (evaluateVideoDistribution(v) === 'stopped' || !viewerCanSeeVideo(v, viewerId)) {
+        if (evaluateVideoDistribution(v) === 'dead' || !viewerCanSeeVideo(v, viewerId)) {
           return false;
         }
         const creator = db.users.find((u) => u.id === v.creatorId);
@@ -3944,7 +4133,8 @@ async function startServer() {
     res.json({ history: user.searchHistory });
   });
 
-  // Feed: Para ti (all non-stopped discovery clips) / Siguiendo (all clips from followed creators)
+  // Feed: Para ti (distributionStage != 'dead', ordered by engagementScore desc then createdAt desc)
+  //       Siguiendo (only clips from followed creators, distributionStage != 'dead', newest first)
   app.get('/api/feed', optionalAuth, (req: AuthedRequest, res) => {
     const tab = req.query.tab === 'siguiendo' ? 'siguiendo' : 'para-ti';
     const viewerId = req.userId ?? null;
@@ -3962,18 +4152,18 @@ async function startServer() {
       list = db.videos.filter(
         (v) =>
           followingIds.has(v.creatorId) &&
-          evaluateVideoDistribution(v) !== 'stopped' &&
+          evaluateVideoDistribution(v) !== 'dead' &&
           viewerCanSeeVideo(v, viewerId)
       );
       list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     } else {
       list = db.videos.filter(
-        (v) => evaluateVideoDistribution(v) !== 'stopped' && viewerCanSeeVideo(v, viewerId)
+        (v) => evaluateVideoDistribution(v) !== 'dead' && viewerCanSeeVideo(v, viewerId)
       );
       list.sort((a, b) => {
-        const pa = STAGE_PRIORITY[a.distributionStage || 'initial_20_suggested'];
-        const pb = STAGE_PRIORITY[b.distributionStage || 'initial_20_suggested'];
-        if (pb !== pa) return pb - pa;
+        const scoreA = getVideoEngagementScore(a);
+        const scoreB = getVideoEngagementScore(b);
+        if (scoreB !== scoreA) return scoreB - scoreA;
         return b.createdAt.localeCompare(a.createdAt);
       });
     }
@@ -4060,8 +4250,10 @@ async function startServer() {
       viewsCount: 0,
       replaysCount: 0,
       savesCount: 0,
+      sharesCount: 0,
       downloadsCount: 0,
-      distributionStage: 'initial_20_suggested',
+      engagementScore: 0,
+      distributionStage: 'testing_20',
       audience,
       allowDownload: true,
       createdAt: new Date().toISOString(),
@@ -4087,9 +4279,11 @@ async function startServer() {
     }
     const visible = Boolean(req.body?.visible);
     video.manuallyStopped = !visible;
-    video.distributionStage = visible ? 'initial_20_suggested' : 'stopped';
+    video.distributionStage = visible ? 'testing_20' : 'dead';
     if (visible) {
       evaluateVideoDistribution(video);
+    } else {
+      video.engagementScore = getVideoEngagementScore(video);
     }
     saveDb();
     res.json({
@@ -4188,12 +4382,14 @@ async function startServer() {
       }
     }
 
-    evaluateVideoDistribution(video);
+    const stage = evaluateVideoDistribution(video);
     saveDb();
     res.json({
       isLiked,
       likesCount: video.likesCount,
       creatorLikesReceivedCount: creator?.likesReceivedCount ?? 0,
+      engagementScore: video.engagementScore || 0,
+      distributionStage: stage,
     });
   });
 
@@ -4220,9 +4416,32 @@ async function startServer() {
       video.savesCount = (video.savesCount || 0) + 1;
       isSaved = true;
     }
-    evaluateVideoDistribution(video);
+    const stage = evaluateVideoDistribution(video);
     saveDb();
-    res.json({ isSaved, savesCount: video.savesCount || 0 });
+    pushToUser(uid, { type: 'user:saved-videos', videoId: video.id, isSaved });
+    res.json({
+      isSaved,
+      savesCount: video.savesCount || 0,
+      engagementScore: video.engagementScore || 0,
+      distributionStage: stage,
+    });
+  });
+
+  // Increment Share counter & evaluate distribution funnel
+  app.post('/api/videos/:id/share', optionalAuth, (req, res) => {
+    const video = db.videos.find((v) => v.id === req.params.id);
+    if (!video) {
+      res.status(404).json({ error: 'Video no encontrado.' });
+      return;
+    }
+    video.sharesCount = (video.sharesCount || 0) + 1;
+    const stage = evaluateVideoDistribution(video);
+    saveDb();
+    res.json({
+      sharesCount: video.sharesCount,
+      engagementScore: video.engagementScore || 0,
+      distributionStage: stage,
+    });
   });
 
   // Record view or replay for Reels distribution logic
@@ -4260,6 +4479,8 @@ async function startServer() {
       viewsCount: video.viewsCount,
       replaysCount: video.replaysCount || 0,
       savesCount: video.savesCount || 0,
+      sharesCount: video.sharesCount || 0,
+      engagementScore: video.engagementScore || 0,
       distributionStage: stage,
     });
   });
@@ -4325,18 +4546,31 @@ async function startServer() {
     res.status(201).json({ comment, commentsCount: video.commentsCount });
   });
 
-  // Direct download endpoint (increments downloadsCount + path confined to UPLOADS_DIR)
+  // Direct download endpoint (supports Mux Static Renditions high.mp4 + local UPLOADS_DIR MP4)
   app.get('/api/videos/:id/download', optionalAuth, (req: AuthedRequest, res) => {
     const video = db.videos.find((v) => v.id === req.params.id);
     if (!video) {
       res.status(404).json({ error: 'Video no encontrado.' });
       return;
     }
+
+    const detectedMuxMatch = (video.remoteUrl || '').match(
+      /stream\.mux\.com\/([A-Za-z0-9_-]+)(?:\.m3u8|\/|$)/i
+    );
+    const muxPlaybackId = video.muxPlaybackId || (detectedMuxMatch ? detectedMuxMatch[1] : null);
+    const muxStaticUrl = muxPlaybackId
+      ? `https://stream.mux.com/${encodeURIComponent(muxPlaybackId)}/high.mp4`
+      : null;
+
+    const recordOnly = req.query.recordOnly === '1';
     const resolved = path.resolve(UPLOADS_DIR, video.filename);
-    if (!resolved.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(resolved)) {
+    const hasLocalFile = resolved.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(resolved);
+
+    if (!recordOnly && !muxStaticUrl && !hasLocalFile) {
       res.status(404).json({ error: 'Archivo de video no disponible.' });
       return;
     }
+
     video.downloadsCount = (video.downloadsCount || 0) + 1;
     evaluateVideoDistribution(video);
     if (req.userId) {
@@ -4352,6 +4586,21 @@ async function startServer() {
       }
     }
     saveDb();
+
+    if (recordOnly) {
+      res.json({
+        ok: true,
+        downloadsCount: video.downloadsCount,
+        downloadUrl: muxStaticUrl || `/api/videos/${encodeURIComponent(video.id)}/download`,
+      });
+      return;
+    }
+
+    if (muxStaticUrl) {
+      res.redirect(302, muxStaticUrl);
+      return;
+    }
+
     const ext = path.extname(video.filename) || '.mp4';
     res.download(resolved, `viroklipz-${video.id.slice(0, 8)}${ext}`);
   });
@@ -4373,7 +4622,7 @@ async function startServer() {
     };
 
     let list = db.videos.filter(
-      (v) => evaluateVideoDistribution(v) !== 'stopped' && viewerCanSeeVideo(v, viewerId)
+      (v) => evaluateVideoDistribution(v) !== 'dead' && viewerCanSeeVideo(v, viewerId)
     );
     if (tab === 'elite') {
       const eliteCreatorIds = new Set(
@@ -4388,9 +4637,9 @@ async function startServer() {
     }
 
     list.sort((a, b) => {
-      const pa = STAGE_PRIORITY[a.distributionStage || 'initial_20_suggested'];
-      const pb = STAGE_PRIORITY[b.distributionStage || 'initial_20_suggested'];
-      if (pb !== pa) return pb - pa;
+      const scoreA = getVideoEngagementScore(a);
+      const scoreB = getVideoEngagementScore(b);
+      if (scoreB !== scoreA) return scoreB - scoreA;
       return b.createdAt.localeCompare(a.createdAt);
     });
 
@@ -4556,12 +4805,24 @@ async function startServer() {
       }
     }
 
+    const fanClubTitle =
+      typeof raw?.fanClubTitle === 'string'
+        ? raw.fanClubTitle.trim().slice(0, 40)
+        : fallback.fanClubTitle ?? '';
+
+    const fanClubPerk =
+      typeof raw?.fanClubPerk === 'string'
+        ? raw.fanClubPerk.trim().slice(0, 120)
+        : fallback.fanClubPerk ?? '';
+
     return {
       audience,
       resolution,
       welcomeBanner,
       audienceFavorites,
       vipDonorAlert,
+      ...(fanClubTitle ? { fanClubTitle } : {}),
+      ...(fanClubPerk ? { fanClubPerk } : {}),
       battleOpponentId,
       battleOpponentHandle,
       battleOpponentDisplayName,
@@ -4597,8 +4858,11 @@ async function startServer() {
       id: s.id,
       creatorId: s.creatorId,
       creator: toPublicUser(creator),
-      title: s.title,
+      title: s.title || '',
+      liveTitle: s.title || '',
+      playbackUrl: s.playbackUrl ?? null,
       category: s.category,
+      gameCategory: s.gameCategory ?? null,
       viewerCount: getStreamViewerCount(s.id),
       likesCount: s.likesCount || 0,
       isActive: s.isActive,
@@ -4789,12 +5053,26 @@ async function startServer() {
 
     const title =
       typeof req.body?.title === 'string' && req.body.title.trim()
-        ? req.body.title.trim().slice(0, 120)
-        : 'Charlando en vivo con la comunidad';
+        ? req.body.title.trim().slice(0, 60)
+        : typeof req.body?.liveTitle === 'string' && req.body.liveTitle.trim()
+        ? req.body.liveTitle.trim().slice(0, 60)
+        : '';
     const category =
       typeof req.body?.category === 'string' && req.body.category.trim()
         ? req.body.category.trim().slice(0, 30)
         : 'Música';
+
+    const rawGameCategory =
+      typeof req.body?.gameCategory === 'string' && req.body.gameCategory.trim()
+        ? req.body.gameCategory.trim().slice(0, 40)
+        : null;
+
+    const rawPlaybackUrl =
+      typeof req.body?.playbackUrl === 'string' && req.body.playbackUrl.trim()
+        ? req.body.playbackUrl.trim().slice(0, 500)
+        : typeof req.body?.muxPlaybackId === 'string' && req.body.muxPlaybackId.trim()
+        ? `https://stream.mux.com/${req.body.muxPlaybackId.trim()}.m3u8`
+        : creator.studioIngest?.playbackUrl || null;
 
     const savedDefaults = sanitizeLiveSettings(creator.liveSettings, DEFAULT_LIVE_SETTINGS);
     const liveSettings = sanitizeLiveSettings(req.body as Partial<LiveSettings>, savedDefaults);
@@ -4804,7 +5082,9 @@ async function startServer() {
       id: crypto.randomUUID(),
       creatorId: creator.id,
       title,
-      category,
+      playbackUrl: rawPlaybackUrl,
+      category: rawGameCategory || category,
+      ...(rawGameCategory ? { gameCategory: rawGameCategory } : {}),
       isActive: true,
       startedAt: new Date().toISOString(),
       peakViewers: 0,
@@ -4814,6 +5094,13 @@ async function startServer() {
       ...liveSettings,
     };
     db.liveStreams.unshift(stream);
+    if (creator.studioIngest) {
+      creator.studioIngest = {
+        ...creator.studioIngest,
+        activeStreamId: stream.id,
+        updatedAt: new Date().toISOString(),
+      };
+    }
     addDailyRankingPoints(creator.id, 0);
     saveDb();
 
@@ -4836,13 +5123,164 @@ async function startServer() {
         actorDisplayName: creator.displayName,
         actorAvatarUrl: creator.avatarUrl,
         title: `🔴 ${creator.displayName} inició un LIVE`,
-        body: stream.title,
+        body: stream.title || '¡Entra ahora a ver la transmisión!',
         isRead: false,
         createdAt: stream.startedAt,
       });
     }
 
     res.status(201).json({ stream: item });
+  });
+
+  // LIVE Studio (PC / OBS / Mux) RTMP URL + Stream Key Provisioning & Status
+  app.post('/api/live/studio/keys', requireAuth, async (req: AuthedRequest, res) => {
+    const creator = db.users.find((u) => u.id === req.userId);
+    if (!creator) {
+      res.status(401).json({ error: 'Sesión inválida.' });
+      return;
+    }
+
+    const regenerate = Boolean(req.body?.regenerate);
+    const muxTokenId = process.env.MUX_TOKEN_ID?.trim() || '';
+    const muxTokenSecret = process.env.MUX_TOKEN_SECRET?.trim() || '';
+    const muxConfigured = Boolean(muxTokenId && muxTokenSecret);
+    const nowIso = new Date().toISOString();
+
+    if (creator.studioIngest && !regenerate) {
+      const activeStream = db.liveStreams.find(
+        (s) => s.creatorId === creator.id && s.isActive
+      );
+      res.json({
+        credentials: {
+          ...creator.studioIngest,
+          muxConfigured,
+          activeStreamId: activeStream?.id ?? creator.studioIngest.activeStreamId ?? null,
+        },
+      });
+      return;
+    }
+
+    if (muxConfigured) {
+      try {
+        const basicAuth = Buffer.from(`${muxTokenId}:${muxTokenSecret}`).toString('base64');
+        const muxRes = await fetch('https://api.mux.com/video/v1/live-streams', {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${basicAuth}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            playback_policy: ['public'],
+            new_asset_settings: { playback_policy: ['public'] },
+            reconnect_window: 60,
+            latency_mode: 'low',
+          }),
+        });
+        if (muxRes.ok) {
+          const muxJson = (await muxRes.json()) as {
+            data?: {
+              id?: string;
+              stream_key?: string;
+              status?: string;
+              playback_ids?: Array<{ id?: string }>;
+            };
+          };
+          const muxData = muxJson.data;
+          if (muxData?.id && muxData?.stream_key) {
+            const playbackId = muxData.playback_ids?.[0]?.id || null;
+            const playbackUrl = playbackId
+              ? `https://stream.mux.com/${playbackId}.m3u8`
+              : null;
+            const creds: LiveStudioIngestCredentials = {
+              rtmpUrl: 'rtmps://global-live.mux.com:443/app',
+              streamKey: muxData.stream_key,
+              muxLiveStreamId: muxData.id,
+              playbackId,
+              playbackUrl,
+              status: muxData.status === 'active' ? 'active' : 'waiting',
+              muxConfigured: true,
+              activeStreamId: null,
+              updatedAt: nowIso,
+            };
+            creator.studioIngest = creds;
+            saveDb();
+            res.json({ credentials: creds });
+            return;
+          }
+        }
+      } catch {
+        // Fallback cleanly to generated local RTMP ingest credentials below
+      }
+    }
+
+    const safeHandle = creator.handle.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 14) || 'creator';
+    const creds: LiveStudioIngestCredentials = {
+      rtmpUrl: 'rtmps://live.viroklipz.app:443/live',
+      streamKey: `vk_live_${safeHandle}_${crypto.randomBytes(10).toString('hex')}`,
+      muxLiveStreamId: null,
+      playbackId: null,
+      playbackUrl: null,
+      status: 'waiting',
+      muxConfigured,
+      activeStreamId: null,
+      updatedAt: nowIso,
+    };
+    creator.studioIngest = creds;
+    saveDb();
+    res.json({ credentials: creds });
+  });
+
+  app.get('/api/live/studio/status', requireAuth, async (req: AuthedRequest, res) => {
+    const creator = db.users.find((u) => u.id === req.userId);
+    if (!creator) {
+      res.status(401).json({ error: 'Sesión inválida.' });
+      return;
+    }
+
+    const muxTokenId = process.env.MUX_TOKEN_ID?.trim() || '';
+    const muxTokenSecret = process.env.MUX_TOKEN_SECRET?.trim() || '';
+    if (creator.studioIngest?.muxLiveStreamId && muxTokenId && muxTokenSecret) {
+      try {
+        const basicAuth = Buffer.from(`${muxTokenId}:${muxTokenSecret}`).toString('base64');
+        const muxRes = await fetch(
+          `https://api.mux.com/video/v1/live-streams/${encodeURIComponent(
+            creator.studioIngest.muxLiveStreamId
+          )}`,
+          {
+            headers: { Authorization: `Basic ${basicAuth}` },
+          }
+        );
+        if (muxRes.ok) {
+          const muxJson = (await muxRes.json()) as {
+            data?: { status?: string; playback_ids?: Array<{ id?: string }> };
+          };
+          const nextStatus: 'waiting' | 'active' =
+            muxJson.data?.status === 'active' ? 'active' : 'waiting';
+          const pbId = muxJson.data?.playback_ids?.[0]?.id || creator.studioIngest.playbackId;
+          const pbUrl = pbId ? `https://stream.mux.com/${pbId}.m3u8` : null;
+          if (creator.studioIngest.status !== nextStatus) {
+            creator.studioIngest = {
+              ...creator.studioIngest,
+              status: nextStatus,
+              ...(pbId ? { playbackId: pbId } : {}),
+              playbackUrl: pbUrl,
+              updatedAt: new Date().toISOString(),
+            };
+            saveDb();
+          }
+        }
+      } catch {
+        // ignore transient network check
+      }
+    }
+
+    const activeStream = db.liveStreams.find((s) => s.creatorId === creator.id && s.isActive);
+    res.json({
+      status: creator.studioIngest?.status === 'active' || activeStream ? 'active' : 'waiting',
+      activeStreamId: activeStream?.id ?? creator.studioIngest?.activeStreamId ?? null,
+      playbackUrl: creator.studioIngest?.playbackUrl ?? activeStream?.playbackUrl ?? null,
+      updatedAt: creator.studioIngest?.updatedAt ?? null,
+    });
   });
 
   // WebRTC ICE/TURN configuration for mobile NAT traversal
@@ -5248,6 +5686,7 @@ async function startServer() {
     );
     const body = req.body as Partial<LiveSettings> & {
       title?: unknown;
+      liveTitle?: unknown;
       commentsDisabled?: unknown;
       giftsDisabled?: unknown;
       showAboutMe?: unknown;
@@ -5261,8 +5700,14 @@ async function startServer() {
     stream.welcomeBanner = nextSettings.welcomeBanner;
     stream.audienceFavorites = nextSettings.audienceFavorites;
     stream.vipDonorAlert = nextSettings.vipDonorAlert;
-    if (typeof body.title === 'string' && body.title.trim()) {
-      stream.title = body.title.trim().slice(0, 120);
+    const rawTitleUpdate =
+      typeof body.liveTitle === 'string'
+        ? body.liveTitle
+        : typeof body.title === 'string'
+        ? body.title
+        : null;
+    if (rawTitleUpdate !== null) {
+      stream.title = rawTitleUpdate.trim().slice(0, 60);
     }
     if (typeof body.commentsDisabled === 'boolean') {
       stream.commentsDisabled = body.commentsDisabled;
@@ -5291,6 +5736,7 @@ async function startServer() {
       type: 'live:settings-updated',
       streamId: stream.id,
       title: stream.title,
+      liveTitle: stream.title,
       audience: stream.audience,
       resolution: stream.resolution,
       welcomeBanner: stream.welcomeBanner,
@@ -6307,7 +6753,7 @@ async function startServer() {
         .filter(
           (v) =>
             v.creatorId === creatorId &&
-            evaluateVideoDistribution(v) !== 'stopped' &&
+            evaluateVideoDistribution(v) !== 'dead' &&
             viewerCanSeeVideo(v, meId)
         )
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
@@ -6804,6 +7250,7 @@ async function startServer() {
       // ignore flush error during shutdown
     }
     clearInterval(wsHeartbeat);
+    clearInterval(distributionCronTimer);
     wss.close();
     server.close(() => {
       process.exit(0);
